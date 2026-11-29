@@ -82,6 +82,7 @@ static lv_img_dsc_t camera_image = {
 };
 static TaskHandle_t camera_task;
 static atomic_uint camera_request;
+static atomic_uint valid_camera_frames, submitted_camera_frames, presented_camera_frames, ui_ticks;
 static unsigned camera_generation;
 
 static lv_obj_t *label(lv_obj_t *parent, const char *text, int x, int y, const lv_font_t *font, uint32_t color)
@@ -792,7 +793,10 @@ static void show_page(page_t page, route_t route)
         lv_timer_reset(work_ui_timer);
         lv_timer_resume(work_ui_timer);
     }
-    ESP_LOGI("NAV", "%s -> %s via %s", page_names[previous], page_names[page], route_names[route]);
+    multi_heap_info_t dma;
+    heap_caps_get_info(&dma, MALLOC_CAP_DMA);
+    ESP_LOGI("NAV", "%s -> %s via %s dma_free=%u dma_largest=%u", page_names[previous], page_names[page],
+        route_names[route], (unsigned)dma.total_free_bytes, (unsigned)dma.largest_free_block);
 }
 
 static void camera_worker(void *arg)
@@ -806,6 +810,10 @@ static void camera_worker(void *arg)
             continue;
         }
         previous_session = session;
+        multi_heap_info_t dma;
+        heap_caps_get_info(&dma, MALLOC_CAP_DMA);
+        ESP_LOGI("CAMERA", "start request session=%u dma_free=%u dma_largest=%u",
+            session, (unsigned)dma.total_free_bytes, (unsigned)dma.largest_free_block);
         esp_err_t result = board_camera_start();
         if (result != ESP_OK) {
             ESP_LOGE("CAMERA", "start failed session=%u error=%s", session, esp_err_to_name(result));
@@ -841,10 +849,12 @@ static void camera_worker(void *arg)
                 continue;
             }
             failures = 0;
+            atomic_fetch_add_explicit(&valid_camera_frames, 1, memory_order_relaxed);
             if (lvgl_port_lock(20)) {
                 if (atomic_load(&camera_request) == session) {
                     memcpy(camera_pixels, frame->buf, FRAME_BYTES);
                     ++camera_timing.submitted;
+                    atomic_fetch_add_explicit(&submitted_camera_frames, 1, memory_order_relaxed);
                     camera_timing.width = (unsigned)frame->width;
                     camera_timing.height = (unsigned)frame->height;
                     camera_timing.ready = true;
@@ -863,7 +873,9 @@ static void camera_worker(void *arg)
             vTaskDelay(pdMS_TO_TICKS(60));
         }
         board_camera_stop();
-        ESP_LOGI("CAMERA", "stop session=%u frames=%u", session, displayed);
+        heap_caps_get_info(&dma, MALLOC_CAP_DMA);
+        ESP_LOGI("CAMERA", "stop session=%u frames=%u dma_free=%u dma_largest=%u",
+            session, displayed, (unsigned)dma.total_free_bytes, (unsigned)dma.largest_free_block);
     }
 }
 
@@ -883,6 +895,7 @@ static void display_refreshed(lv_disp_drv_t *driver, uint32_t elapsed_ms, uint32
     // The final draw buffer can still be in DMA when LVGL calls monitor_cb.
     if (board_display_wait_idle() != ESP_OK) return;
     camera_timing.presented = camera_timing.submitted;
+    atomic_fetch_add_explicit(&presented_camera_frames, 1, memory_order_relaxed);
     const int64_t now = esp_timer_get_time();
     prune_camera_fps(now);
     camera_timing.timestamps[camera_timing.next] = now;
@@ -894,6 +907,7 @@ static void display_refreshed(lv_disp_drv_t *driver, uint32_t elapsed_ms, uint32
 static void poll_physical_keyboard(lv_timer_t *timer)
 {
     (void)timer;
+    atomic_fetch_add_explicit(&ui_ticks, 1, memory_order_relaxed);
     physical_key_t key;
     while (physical_keyboard_read(&key)) {
         if (touch_keyboard_feed(&key)) continue;
@@ -927,6 +941,27 @@ static void poll_physical_keyboard(lv_timer_t *timer)
             lv_obj_scroll_to_view(focused, LV_ANIM_OFF);
         }
     }
+}
+
+static void camera_health(void *context)
+{
+    (void)context;
+    static unsigned previous_session, captured, submitted, presented, ticks;
+    const unsigned session = atomic_load(&camera_request);
+    const unsigned next_captured = atomic_load_explicit(&valid_camera_frames, memory_order_relaxed);
+    const unsigned next_submitted = atomic_load_explicit(&submitted_camera_frames, memory_order_relaxed);
+    const unsigned next_presented = atomic_load_explicit(&presented_camera_frames, memory_order_relaxed);
+    const unsigned next_ticks = atomic_load_explicit(&ui_ticks, memory_order_relaxed);
+    if (session && session == previous_session) {
+        ESP_LOGI("CAMERA", "health session=%u captured=%u submitted=%u presented=%u ui_ticks=%u lcd_pending=%u",
+            session, next_captured - captured, next_submitted - submitted, next_presented - presented,
+            next_ticks - ticks, (unsigned)board_display_transfer_pending());
+    }
+    previous_session = session;
+    captured = next_captured;
+    submitted = next_submitted;
+    presented = next_presented;
+    ticks = next_ticks;
 }
 
 void app_main(void)
@@ -969,6 +1004,10 @@ void app_main(void)
     settings_save_timer = lv_timer_create(save_preferences, 400, NULL);
     lv_timer_pause(settings_save_timer);
     lvgl_port_unlock();
+    const esp_timer_create_args_t health_config = {.callback = camera_health, .name = "camera_health"};
+    esp_timer_handle_t health_timer;
+    if (esp_timer_create(&health_config, &health_timer) == ESP_OK)
+        ESP_ERROR_CHECK(esp_timer_start_periodic(health_timer, 5000000));
     ESP_LOGI("NAV", "ready page=HOME layout=320x240 launcher=grid solid_icons=yes edge_band=%dpx inward_min=%dpx", EDGE_BAND, SWIPE_MIN);
 }
 

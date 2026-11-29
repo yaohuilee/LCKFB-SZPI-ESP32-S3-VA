@@ -88,7 +88,7 @@ void publish(uint32_t session, UiDialogue state, const std::string& code = {})
     if (command.session != session || command.action == UI_VOICE_CANCEL) return;
     if (status.session != session || status.state != state) {
         constexpr const char* names[] = {"idle", "connecting", "binding", "listening",
-                                         "thinking", "reply", "offline", "error"};
+                                         "thinking", "reply", "offline", "error", "interrupted", "reply_timeout"};
         ESP_LOGI(tag, "Session %lu: %s", static_cast<unsigned long>(session), names[state]);
     }
     if (status.session != session) status = {};
@@ -316,7 +316,9 @@ private:
     bool held_ = false;
 };
 
-bool exchange(uint32_t session, Protocol& protocol, Inbox& inbox)
+enum class Attempt { Unavailable, Completed, Interrupted, ReplyTimeout };
+
+Attempt exchange(uint32_t session, Protocol& protocol, Inbox& inbox)
 {
     AudioClaim claim;
     std::atomic_bool audio_error{false}, first_output{false}, playback_drained{true}, wake_detected{false};
@@ -339,8 +341,8 @@ bool exchange(uint32_t session, Protocol& protocol, Inbox& inbox)
             xTaskNotifyGive(worker);
         },
         .output_volume = [] { return volume.load(); },
-    })) return false;
-    if (!protocol.SendStartListening(kListeningModeAutoStop)) return false;
+    })) return Attempt::Interrupted;
+    if (!protocol.SendStartListening(kListeningModeAutoStop)) return Attempt::Interrupted;
     audio.SetCapture(VoiceCapture::Speech);
     UiDialogue state = AI_LISTEN;
     publish(session, state);
@@ -368,7 +370,7 @@ bool exchange(uint32_t session, Protocol& protocol, Inbox& inbox)
         return true;
     };
     while (active(session)) {
-        if (audio_error.load()) return false;
+        if (audio_error.load()) return Attempt::Interrupted;
         run_deferred();
         protocol.ProcessPending();
         for (auto& event : inbox.events()) {
@@ -405,7 +407,7 @@ bool exchange(uint32_t session, Protocol& protocol, Inbox& inbox)
                 closed = true;
                 break;
             case EventKind::Failed:
-                return false;
+                return Attempt::Interrupted;
             case EventKind::Mcp:
                 if (!closed) handle_mcp(protocol, event, session);
                 break;
@@ -416,16 +418,19 @@ bool exchange(uint32_t session, Protocol& protocol, Inbox& inbox)
         const bool wake_interrupt = wake_detected.exchange(false);
         if (state == AI_LISTEN) {
             // Auto-stop lets the server detect the end of speech or close the session.
-            if (closed) return true;
-            if (!protocol.IsAudioChannelOpened()) return protocol.IsTimeout();
+            if (closed) return Attempt::Completed;
+            if (!protocol.IsAudioChannelOpened()) {
+                return protocol.IsTimeout() ? Attempt::Completed : Attempt::Interrupted;
+            }
             while (active(session)) {
                 auto packet = audio.PopPacketFromSendQueue();
                 if (!packet) break;
-                if (!protocol.SendAudio(std::move(packet))) return false;
+                if (!protocol.SendAudio(std::move(packet))) return Attempt::Interrupted;
             }
             if (!active(session)) break;
             if (finish_requested) {
-                if (!protocol.SendStopListening()) return false;
+                if (!protocol.SendStopListening()) return Attempt::Interrupted;
+                ESP_LOGI(tag, "Manual end of speech sent");
                 change(AI_THINK);
             }
         } else if (state == AI_REPLY) {
@@ -437,12 +442,12 @@ bool exchange(uint32_t session, Protocol& protocol, Inbox& inbox)
                 pending.reset();
                 if (!reply_tail) {
                     protocol.SendAbortSpeaking(wake_interrupt ? kAbortReasonWakeWordDetected : kAbortReasonNone);
-                    if (audio.DiscardPlayback() != ESP_OK) return false;
+                    if (audio.DiscardPlayback() != ESP_OK) return Attempt::Interrupted;
                 }
                 if (!active(session)) break;
-                if (closed || !protocol.IsAudioChannelOpened()) return true;
+                if (closed || !protocol.IsAudioChannelOpened()) return Attempt::Completed;
                 if (wake_interrupt) {
-                    if (!protocol.SendWakeWordDetected("你好小智")) return false;
+                    if (!protocol.SendWakeWordDetected("你好小智")) return Attempt::Interrupted;
                     finished = played_reply = reply_tail = false;
                     reply_sentence.clear();
                     first_output.store(false);
@@ -452,7 +457,7 @@ bool exchange(uint32_t session, Protocol& protocol, Inbox& inbox)
                     ESP_LOGI(tag, "Wake request sent to Xiaozhi");
                     continue;
                 }
-                if (!resume()) return false;
+                if (!resume()) return Attempt::Interrupted;
                 ESP_LOGI(tag, "Reply interrupted source=%s; listening resumed", source);
                 continue;
             }
@@ -476,12 +481,12 @@ bool exchange(uint32_t session, Protocol& protocol, Inbox& inbox)
             }
             if ((finished || closed) && !pending && !inbox.has_audio() &&
                 playback_drained.load() && audio.IsPlaybackIdle()) {
-                if (!played_reply && closed) return true;
+                if (!played_reply && closed) return Attempt::Completed;
                 if (played_reply) {
                     if (!active(session)) break;
-                    if (closed || !protocol.IsAudioChannelOpened()) return true;
+                    if (closed || !protocol.IsAudioChannelOpened()) return Attempt::Completed;
                     if (!reply_tail) {
-                        if (audio_voice_drain() != ESP_OK) return false;
+                        if (audio_voice_drain() != ESP_OK) return Attempt::Interrupted;
                         // MQTT control and UDP audio arrive on separate callbacks.
                         run_deferred();
                         if (inbox.has_audio()) continue;
@@ -494,23 +499,29 @@ bool exchange(uint32_t session, Protocol& protocol, Inbox& inbox)
                         if (wake_detected.load()) continue;
                         take_action(session, UI_VOICE_FINISH);
                         const bool was_wake_reply = wake_reply;
-                        if (!resume()) return false;
+                        if (!resume()) return Attempt::Interrupted;
                         ESP_LOGI(tag, "%s", was_wake_reply ? "Wake reply drained; listening resumed" :
                             "Reply playback drained; listening resumed");
                         continue;
                     }
                 }
             }
-            if (elapsed(changed) > pdMS_TO_TICKS(20000)) return false;
+            if (elapsed(changed) > pdMS_TO_TICKS(20000)) {
+                ESP_LOGW(tag, "Reply timed out waiting for audio or playback completion");
+                return Attempt::ReplyTimeout;
+            }
         } else {
-            if (closed) return true;
+            if (closed) return Attempt::Completed;
             if (wake_reply && elapsed(changed) > pdMS_TO_TICKS(7000)) {
                 inbox.discard_reply();
                 ESP_LOGW(tag, "Wake reply timed out; resuming listening");
-                if (!resume()) return false;
+                if (!resume()) return Attempt::Interrupted;
                 continue;
             }
-            if (elapsed(changed) > pdMS_TO_TICKS(20000)) return false;
+            if (elapsed(changed) > pdMS_TO_TICKS(20000)) {
+                ESP_LOGW(tag, "Reply timed out waiting for TTS start");
+                return Attempt::ReplyTimeout;
+            }
         }
         wait_ms(20);
     }
@@ -518,10 +529,8 @@ bool exchange(uint32_t session, Protocol& protocol, Inbox& inbox)
         protocol.SendAbortSpeaking(kAbortReasonNone);
         ESP_LOGI(tag, "Reply interrupted; closing audio session");
     }
-    return true;
+    return Attempt::Completed;
 }
-
-enum class Attempt { Unavailable, Completed, Failed };
 
 Attempt connect_and_exchange(uint32_t session, Protocol& connection, Inbox& inbox)
 {
@@ -531,9 +540,9 @@ Attempt connect_and_exchange(uint32_t session, Protocol& connection, Inbox& inbo
         connection.CloseAudioChannel(false);
         return Attempt::Unavailable;
     }
-    const bool success = !active(session) || exchange(session, connection, inbox);
+    const auto result = active(session) ? exchange(session, connection, inbox) : Attempt::Completed;
     connection.CloseAudioChannel();
-    return success ? Attempt::Completed : Attempt::Failed;
+    return result;
 }
 
 void run_page(uint32_t generation)
@@ -597,8 +606,12 @@ void run_page(uint32_t generation)
                 mqtt.reset();
                 configured = false;
             }
-            if (result != Attempt::Completed) ESP_LOGW(tag, "Voice session did not complete");
-            publish(session, result == Attempt::Completed ? AI_IDLE : AI_ERROR);
+            switch (result) {
+            case Attempt::Unavailable: publish(session, AI_ERROR); break;
+            case Attempt::Completed: publish(session, AI_IDLE); break;
+            case Attempt::Interrupted: publish(session, AI_INTERRUPTED); break;
+            case Attempt::ReplyTimeout: publish(session, AI_REPLY_TIMEOUT); break;
+            }
         }
     }
 }

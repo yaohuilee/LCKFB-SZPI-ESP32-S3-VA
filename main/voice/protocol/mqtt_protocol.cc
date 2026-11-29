@@ -205,8 +205,18 @@ bool MqttProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packet) {
         return false;
     }
 
-    // Send without holding channel_mutex_ (see above).
-    return udp->Send(encrypted) > 0;
+    // ESP-IDF can briefly run out of UDP TX buffers. Retry the same datagram
+    // without holding channel_mutex_ or consuming another sequence number.
+    constexpr unsigned max_retries = 2;
+    for (unsigned retry = 0; retry <= max_retries && udp->connected(); ++retry) {
+        if (retry) vTaskDelay(pdMS_TO_TICKS(20));
+        if (udp->Send(encrypted) == static_cast<int>(encrypted.size())) {
+            if (retry) ESP_LOGI(TAG, "UDP audio send recovered retries=%u", retry);
+            return true;
+        }
+    }
+    ESP_LOGW(TAG, "UDP audio send failed after bounded retry");
+    return false;
 }
 
 void MqttProtocol::CloseAudioChannel(bool send_goodbye) {

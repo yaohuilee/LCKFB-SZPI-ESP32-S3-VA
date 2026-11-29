@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "esp_camera.h"
@@ -13,6 +14,7 @@ enum {
 
 esp_err_t board_display_init(unsigned brightness);
 esp_err_t board_display_wait_idle(void);
+bool board_display_transfer_pending(void);
 esp_err_t board_camera_start(void);
 void board_camera_stop(void);
 

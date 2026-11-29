@@ -192,6 +192,10 @@ esp_err_t audio_output_end(void)
     const esp_err_t result = amplifier_enabled ? board_speaker_enable(false) : ESP_OK;
     if (result == ESP_OK) amplifier_enabled = false;
     const esp_err_t closed = speaker_close();
+    multi_heap_info_t dma;
+    heap_caps_get_info(&dma, MALLOC_CAP_DMA);
+    ESP_LOGI("AUDIO", "I2S closed result=%s dma_free=%u dma_largest=%u", esp_err_to_name(closed),
+        (unsigned)dma.total_free_bytes, (unsigned)dma.largest_free_block);
     xSemaphoreGive(output_lock);
     return result == ESP_OK ? closed : result;
 }

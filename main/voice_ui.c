@@ -81,7 +81,9 @@ static void show_face(UiDialogue state)
 {
     const bool open = state == AI_LISTEN || state == AI_REPLY;
     const int height = open ? 16 : state == AI_THINK ? 6 : 11;
-    const uint32_t color = state == AI_REPLY ? 0xffcf94 : state == AI_ERROR || state == AI_OFFLINE ? 0x90a8ba : 0x89e5d6;
+    const bool unavailable = state == AI_ERROR || state == AI_OFFLINE ||
+        state == AI_INTERRUPTED || state == AI_REPLY_TIMEOUT;
+    const uint32_t color = state == AI_REPLY ? 0xffcf94 : unavailable ? 0x90a8ba : 0x89e5d6;
     for (unsigned i = 0; i < 2; ++i) {
         lv_obj_set_height(view.eyes[i], height);
         lv_obj_set_y(view.eyes[i], (FACE_HEIGHT - height) / 2);
@@ -118,9 +120,11 @@ static void refresh(lv_timer_t *timer)
     (void)timer;
     static const char *const statuses[] = {
         "待命", "正在连接", "等待绑定", "正在聆听", "正在思考", "正在回复", "请连接 Wi-Fi", "连接失败，请重试",
+        "对话中断，请重试", "回复超时，请重试",
     };
     static const char *const actions[] = {
         "开始对话", "取消", "取消", "结束说话", "取消", "打断回复", "开始对话", "重试",
+        "重试", "重试",
     };
     const bool connected = wifi_is_connected();
     if (connected != view.page_active && view.worker_ready) {
@@ -135,6 +139,7 @@ static void refresh(lv_timer_t *timer)
     if (!view.face_drawn || state != view.state) {
         view.face_drawn = true;
         show_face(state);
+        lv_obj_set_style_text_font(view.status, state == AI_REPLY_TIMEOUT ? &wifi_name_font : &ui_font, 0);
         view.state = state;
     }
     if (state == AI_BINDING && code[0]) {
@@ -157,7 +162,8 @@ static void talk(lv_event_t *event)
 {
     (void)event;
     if (!view.connected || !view.worker_ready) return;
-    if (view.state == AI_IDLE || view.state == AI_ERROR) {
+    if (view.state == AI_IDLE || view.state == AI_ERROR ||
+        view.state == AI_INTERRUPTED || view.state == AI_REPLY_TIMEOUT) {
         if (++generation == 0) ++generation;
         view.session = generation;
         voice_volume(view.preferences->volume);

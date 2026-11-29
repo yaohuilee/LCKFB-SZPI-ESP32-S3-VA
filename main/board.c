@@ -110,7 +110,14 @@ static void lcd_flush(lv_disp_drv_t *driver, const lv_area_t *area, lv_color_t *
 
 static void lcd_flush_wait(lv_disp_drv_t *driver)
 {
-    if (driver->draw_buf->flushing) xSemaphoreTake(lcd_transfer_done, pdMS_TO_TICKS(40));
+    static bool reported;
+    if (driver->draw_buf->flushing && xSemaphoreTake(lcd_transfer_done, pdMS_TO_TICKS(40)) != pdTRUE &&
+        driver->draw_buf->flushing) {
+        if (!reported) ESP_LOGW(TAG, "LCD flush completion overdue");
+        reported = true;
+    } else {
+        reported = false;
+    }
 }
 
 esp_err_t board_set_brightness(unsigned percent)
@@ -243,6 +250,11 @@ esp_err_t board_display_wait_idle(void)
     const esp_err_t result = lcd_refresh_error;
     lcd_refresh_error = ESP_OK;
     return result;
+}
+
+bool board_display_transfer_pending(void)
+{
+    return atomic_load(&lcd_transfer_pending);
 }
 
 lv_indev_t *board_touch_input(void)
