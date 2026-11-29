@@ -11,6 +11,7 @@
 #include "face_tool.h"
 #include "level_ui.h"
 #include "timer_ui.h"
+#include "voiceprint.h"
 #include "voice_ui.h"
 #include "touch_keyboard.h"
 #include "preferences.h"
@@ -30,6 +31,7 @@ LV_FONT_DECLARE(wifi_name_font);
 typedef enum {
     HOME, TIMER, CAMERA, SETTINGS, BRIGHTNESS, SOUND, NETWORK, BLUETOOTH, RADIO, LEVEL, VOICE,
     FACE_MENU, FACE_CAPTURE_PAGE, FACE_RECOGNITION_PAGE,
+    VOICEPRINT_MENU, VOICEPRINT_ENROLL_PAGE, VOICEPRINT_RECOGNIZE_PAGE,
 } page_t;
 typedef enum { EDGE_LEFT, EDGE_RIGHT, EDGE_BOTTOM, EDGE_NONE } edge_t;
 typedef enum { OPEN_TOOL, BUTTON_BACK, EDGE_BACK, EDGE_HOME } route_t;
@@ -45,6 +47,7 @@ enum {
 static const char *const page_names[] = {
     "HOME", "TIMER", "CAMERA", "SETTINGS", "BRIGHTNESS", "SOUND", "NETWORK", "BLUETOOTH", "RADIO", "LEVEL",
     "VOICE", "FACE_MENU", "FACE_CAPTURE", "FACE_RECOGNITION",
+    "VOICEPRINT_MENU", "VOICEPRINT_ENROLL", "VOICEPRINT_RECOGNIZE",
 };
 static const char *const edge_names[] = {"LEFT", "RIGHT", "BOTTOM"};
 static const char *const route_names[] = {"OPEN_TOOL", "BUTTON_BACK", "EDGE_BACK", "EDGE_HOME"};
@@ -126,6 +129,8 @@ static void route_home(void *arg)
     if (route != EDGE_HOME) {
         if (settings_child) destination = SETTINGS;
         if (current_page == FACE_CAPTURE_PAGE || current_page == FACE_RECOGNITION_PAGE) destination = FACE_MENU;
+        if (current_page == VOICEPRINT_ENROLL_PAGE || current_page == VOICEPRINT_RECOGNIZE_PAGE)
+            destination = VOICEPRINT_MENU;
     }
     show_page(destination, route);
 }
@@ -494,6 +499,7 @@ static void make_home(void)
         {LEVEL, "水平仪", NULL, 0x3b775a},
         {VOICE, "小智 AI", LV_SYMBOL_CALL, 0x8b5177},
         {FACE_MENU, "人脸识别", LV_SYMBOL_EYE_OPEN, 0x915f42},
+        {VOICEPRINT_MENU, "声纹识别", LV_SYMBOL_VOLUME_MAX, 0x674b88},
     };
     menu_heading("掌上工具", &ui_font);
     make_menu_grid(apps, sizeof(apps) / sizeof(apps[0]));
@@ -507,6 +513,18 @@ static void make_face_menu(void)
         {FACE_RECOGNITION_PAGE, "人脸识别", LV_SYMBOL_EYE_OPEN, 0x915f42},
     };
     menu_heading("人脸识别", &wifi_name_font);
+    make_menu_grid(actions, sizeof(actions) / sizeof(actions[0]));
+    ui_gesture_bar(root);
+}
+
+static void make_voiceprint_menu(void)
+{
+    static const grid_entry_t actions[] = {
+        {HOME, "返回", LV_SYMBOL_LEFT, 0x3b506d},
+        {VOICEPRINT_ENROLL_PAGE, "声纹录入", LV_SYMBOL_EDIT, 0x17695c},
+        {VOICEPRINT_RECOGNIZE_PAGE, "声纹识别", LV_SYMBOL_VOLUME_MAX, 0x674b88},
+    };
+    menu_heading("声纹识别", &wifi_name_font);
     make_menu_grid(actions, sizeof(actions) / sizeof(actions[0]));
     ui_gesture_bar(root);
 }
@@ -712,6 +730,9 @@ static void show_page(page_t page, route_t route)
     if (page == LEVEL) level_ui_open(root, back_clicked);
     if (page == VOICE) voice_ui_open(root, &preferences, change_preferences, back_clicked);
     if (page == FACE_MENU) make_face_menu();
+    if (page == VOICEPRINT_MENU) make_voiceprint_menu();
+    if (page == VOICEPRINT_ENROLL_PAGE || page == VOICEPRINT_RECOGNIZE_PAGE)
+        voiceprint_ui_open(root, page == VOICEPRINT_ENROLL_PAGE, back_clicked);
     if (page == FACE_CAPTURE_PAGE || page == FACE_RECOGNITION_PAGE) {
         const face_mode_t mode = page == FACE_CAPTURE_PAGE ? FACE_ENROLL : FACE_RECOGNIZE;
         if (face_ui_open(root, mode, back_clicked)) start_camera(mode);
