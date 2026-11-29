@@ -11,7 +11,7 @@ LV_FONT_DECLARE(ui_font);
 
 enum {
     SAMPLE_MS = 40, STABLE_SAMPLES = 8, MISSED_LIMIT = 8,
-    INSET = 8, GAUGE_SIZE = 184, BUBBLE_SIZE = 24, BUBBLE_TRAVEL = 73,
+    INSET = 8, GAUGE_SIZE = 164, BUBBLE_SIZE = 24, BUBBLE_TRAVEL = 64,
     READOUT_X = 200, READOUT_WIDTH = BOARD_WIDTH - READOUT_X - INSET,
     KEY_WIDTH = 104, KEY_HEIGHT = 38, KEY_Y = BOARD_HEIGHT - INSET - KEY_HEIGHT,
     UPRIGHT_ENTER_DEG = 60, UPRIGHT_LEAVE_DEG = 48, SWITCH_HOLD_US = 360000,
@@ -303,7 +303,7 @@ static lv_obj_t *level_layer(lv_obj_t *parent)
 static void make_flat(void)
 {
     lv_obj_t *gauge = shape(view.flat, GAUGE_SIZE, GAUGE_SIZE, 0x132e3c, LV_RADIUS_CIRCLE);
-    lv_obj_set_pos(gauge, INSET, 4);
+    lv_obj_set_pos(gauge, INSET, 25);
     lv_obj_set_style_outline_width(gauge, 2, 0);
     lv_obj_set_style_outline_color(gauge, lv_color_hex(0x4b7286), 0);
     lv_obj_center(shape(gauge, 152, 1, 0x446c7e, 0));
@@ -329,8 +329,7 @@ static void make_flat(void)
 
 static void make_upright(void)
 {
-    lv_obj_align(caption(view.upright, "立式倾角 (°)", &ui_font, 0xa6c1d1, 0, 0),
-        LV_ALIGN_TOP_MID, 0, 6);
+    caption(view.upright, "立式倾角 (°)", &ui_font, 0xa6c1d1, INSET, 6);
     view.roll_value = caption(view.upright, "--", &lv_font_montserrat_32, 0xf5f8ff, 0, 0);
     lv_obj_align(view.roll_value, LV_ALIGN_TOP_MID, 0, 29);
 

@@ -11,7 +11,15 @@ enum {
     UI_ACTION_HEIGHT = 48,
     UI_CONTROL_GAP = 6,
     UI_SCROLL_GUTTER = 6,
+    UI_CLOCK_WIDTH = 58,
+    UI_CLOCK_LEFT = (BOARD_WIDTH - UI_CLOCK_WIDTH) / 2,
+    UI_CLOCK_RIGHT = UI_CLOCK_LEFT + UI_CLOCK_WIDTH,
 };
+
+static inline lv_coord_t ui_header_top(lv_coord_t height)
+{
+    return (UI_HEADER_HEIGHT - height) / 2;
+}
 
 void ui_vertical_scroll(lv_obj_t *container);
 void ui_gesture_bar(lv_obj_t *screen);

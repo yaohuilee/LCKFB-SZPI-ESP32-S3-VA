@@ -1,5 +1,5 @@
 #include "wifi_manager.h"
-#include "esp_sntp.h"
+#include "network_time.h"
 
 #include <stdlib.h>
 #include <stdatomic.h>
@@ -122,26 +122,16 @@ static void load_profiles(void)
 
 static atomic_uchar disconnect_reason;
 
-static void clock_synchronized(struct timeval *now)
-{
-    (void)now;
-    ESP_LOGI(TAG, "network clock synchronized");
-}
-
 static void network_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void)arg;
     if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
-        if (!esp_sntp_enabled()) {
-            esp_sntp_setoperatingmode(SNTP_OPMODE_POLL);
-            esp_sntp_setservername(0, "ntp.aliyun.com");
-            esp_sntp_set_time_sync_notification_cb(clock_synchronized);
-            esp_sntp_init();
-        }
         xEventGroupSetBits(events, GOT_IP);
+        network_time_link(true);
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         atomic_store(&disconnect_reason, ((wifi_event_sta_disconnected_t *)data)->reason);
         xEventGroupSetBits(events, LOST_LINK);
+        network_time_link(false);
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_SCAN_DONE) {
         xEventGroupSetBits(events, SCAN_DONE);
     }
@@ -153,6 +143,7 @@ static esp_err_t radio_init(void)
     if (err != ESP_OK) return err;
     err = esp_event_loop_create_default();
     if (err != ESP_OK) return err;
+    network_time_init();
     if (!esp_netif_create_default_wifi_sta()) return ESP_ERR_NO_MEM;
     wifi_init_config_t config = WIFI_INIT_CONFIG_DEFAULT();
     config.nvs_enable = false;

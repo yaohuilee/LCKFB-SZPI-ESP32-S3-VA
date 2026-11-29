@@ -90,13 +90,12 @@ static esp_err_t microphone_open(unsigned rate)
         ESP_CODEC_DEV_OK ? ESP_OK : ESP_FAIL;
 }
 
-static esp_err_t speaker_init(bool voice)
+static esp_err_t speaker_init(bool voice, unsigned rate)
 {
-    const unsigned rate = voice ? BOARD_AUDIO_VOICE_HZ : AUDIO_SAMPLE_RATE;
     const i2s_port_t port = voice ? I2S_NUM_0 : I2S_NUM_1;
     i2s_chan_config_t channel = I2S_CHANNEL_DEFAULT_CONFIG(port, I2S_ROLE_MASTER);
     channel.auto_clear = true;
-    if (voice) {
+    if (rate != AUDIO_SAMPLE_RATE || voice) {
         channel.dma_desc_num = VOICE_DMA_DESCRIPTORS;
         channel.dma_frame_num = VOICE_DMA_FRAMES;
     }
@@ -153,11 +152,11 @@ esp_err_t audio_output_init(void)
     return output_lock ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
-static esp_err_t begin_output(unsigned volume, bool voice, TickType_t wait)
+static esp_err_t begin_output(unsigned volume, bool voice, unsigned rate, TickType_t wait)
 {
     if (!output_lock) return ESP_ERR_INVALID_STATE;
     if (xSemaphoreTake(output_lock, wait) != pdTRUE) return ESP_ERR_TIMEOUT;
-    esp_err_t err = speaker_init(voice);
+    esp_err_t err = speaker_init(voice, rate);
     if (err == ESP_OK) err = audio_output_set_volume(volume);
     if (err != ESP_OK) {
         speaker_close();
@@ -168,7 +167,12 @@ static esp_err_t begin_output(unsigned volume, bool voice, TickType_t wait)
 
 esp_err_t audio_output_begin(unsigned volume)
 {
-    return begin_output(volume, false, portMAX_DELAY);
+    return begin_output(volume, false, AUDIO_SAMPLE_RATE, portMAX_DELAY);
+}
+
+esp_err_t audio_tts_begin(unsigned volume)
+{
+    return begin_output(volume, false, 16000, pdMS_TO_TICKS(100));
 }
 
 esp_err_t audio_output_set_volume(unsigned volume)
@@ -202,7 +206,7 @@ esp_err_t audio_output_end(void)
 
 esp_err_t audio_voice_begin(void)
 {
-    const esp_err_t result = begin_output(0, true, pdMS_TO_TICKS(50));
+    const esp_err_t result = begin_output(0, true, BOARD_AUDIO_VOICE_HZ, pdMS_TO_TICKS(50));
     if (result == ESP_OK) voice_applied_volume = 0;
     else if (result != ESP_ERR_TIMEOUT)
         ESP_LOGE("AUDIO", "Voice I2S start failed: %s dma_free=%u dma_largest=%u", esp_err_to_name(result),
@@ -236,6 +240,11 @@ esp_err_t audio_voice_write(const int16_t *mono, size_t samples, unsigned volume
         if (audio_output_set_volume(volume) != ESP_OK) return ESP_FAIL;
         voice_applied_volume = volume;
     }
+    return audio_output_write_mono(mono, samples);
+}
+
+esp_err_t audio_output_write_mono(const int16_t *mono, size_t samples)
+{
     int16_t stereo[BLOCK_FRAMES * 2];
     while (samples) {
         const size_t frames = samples < BLOCK_FRAMES ? samples : BLOCK_FRAMES;
@@ -247,13 +256,23 @@ esp_err_t audio_voice_write(const int16_t *mono, size_t samples, unsigned volume
     return ESP_OK;
 }
 
-esp_err_t audio_voice_drain(void)
+static esp_err_t short_output_drain(void)
 {
     int16_t silence[VOICE_DMA_FRAMES * 2] = {0};
     for (int i = 0; i <= VOICE_DMA_DESCRIPTORS; ++i) {
         if (audio_output_write(silence, sizeof(silence)) != ESP_OK) return ESP_FAIL;
     }
     return ESP_OK;
+}
+
+esp_err_t audio_tts_drain(void)
+{
+    return short_output_drain();
+}
+
+esp_err_t audio_voice_drain(void)
+{
+    return short_output_drain();
 }
 
 esp_err_t audio_voice_mute_and_drain(void)

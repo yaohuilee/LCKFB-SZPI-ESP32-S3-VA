@@ -12,7 +12,7 @@ LV_FONT_DECLARE(wifi_name_font);
 
 enum {
     INSET = 10,
-    HEADER_HEIGHT = 30,
+    HEADER_HEIGHT = 40,
     BUTTON_HEIGHT = 36,
     MESSAGE_GAP = 6,
     BUBBLE_PAD_X = 10,
@@ -201,7 +201,7 @@ void voice_ui_open(lv_obj_t *screen, const preferences_t *preferences,
     view.eyes[1] = surface(face, 26, 0, 6, 11, 0x89e5d6, LV_RADIUS_CIRCLE);
     view.status = label(header, "", &ui_font, 0xcbe4e6);
     lv_obj_set_width(view.status, BOARD_WIDTH - 2 * INSET - 53);
-    lv_obj_align(view.status, LV_ALIGN_LEFT_MID, 53, 0);
+    lv_obj_align(view.status, LV_ALIGN_TOP_LEFT, 53, 17);
     lv_label_set_long_mode(view.status, LV_LABEL_LONG_DOT);
 
     const int history_y = INSET + HEADER_HEIGHT + 8;

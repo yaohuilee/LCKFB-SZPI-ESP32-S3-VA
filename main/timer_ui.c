@@ -14,8 +14,8 @@ enum {
     STOPWATCH, COUNTDOWN, MODE_COUNT,
     INSET = 8, GAP = 6, TOP_Y = 7, TAB_HEIGHT = 36,
     BODY_WIDTH = BOARD_WIDTH - 2 * INSET,
-    BACK_WIDTH = 62,
-    TAB_WIDTH = (BODY_WIDTH - BACK_WIDTH - 2 * GAP) / 2,
+    BACK_WIDTH = 43,
+    TAB_WIDTH = UI_CLOCK_LEFT - INSET - BACK_WIDTH - 2 * GAP,
     ACTION_HEIGHT = 36, ACTION_Y = BOARD_HEIGHT - INSET - ACTION_HEIGHT,
     KEY_WIDTH = (BODY_WIDTH - 2 * GAP) / 3,
     MAX_LAPS = 32, MAX_COUNTDOWN_SECONDS = 99 * 60 + 59,
@@ -291,7 +291,7 @@ void timer_ui_open(lv_obj_t *screen, lv_event_cb_t back, void (*alert)(bool enab
     key(body, INSET, TOP_Y, BACK_WIDTH, TAB_HEIGHT, "返回", 0x2b4158, back, 0);
     view.tabs[COUNTDOWN] = key(body, INSET + BACK_WIDTH + GAP, TOP_Y, TAB_WIDTH, TAB_HEIGHT,
         "倒计时", 0x273a50, mode_clicked, COUNTDOWN);
-    view.tabs[STOPWATCH] = key(body, BOARD_WIDTH - INSET - TAB_WIDTH, TOP_Y, TAB_WIDTH, TAB_HEIGHT,
+    view.tabs[STOPWATCH] = key(body, UI_CLOCK_RIGHT + GAP, TOP_Y, TAB_WIDTH, TAB_HEIGHT,
         "正计时", 0x273a50, mode_clicked, STOPWATCH);
 
     view.time = caption(body, "", &lv_font_montserrat_44, 0xe9fff9);

@@ -8,6 +8,7 @@
 #include "bt_manager.h"
 #include "bt_mouse.h"
 #include "bt_ui.h"
+#include "clock_ui.h"
 #include "face_tool.h"
 #include "level_ui.h"
 #include "timer_ui.h"
@@ -17,6 +18,8 @@
 #include "preferences.h"
 #include "radio.h"
 #include "radio_ui.h"
+#include "reminders.h"
+#include "system_status_ui.h"
 #include "wifi_manager.h"
 #include "wifi_ui.h"
 #include "ui_layout.h"
@@ -30,8 +33,8 @@ LV_FONT_DECLARE(wifi_name_font);
 
 typedef enum {
     HOME, TIMER, CAMERA, SETTINGS, BRIGHTNESS, SOUND, NETWORK, BLUETOOTH, RADIO, LEVEL, VOICE,
-    FACE_MENU, FACE_CAPTURE_PAGE, FACE_RECOGNITION_PAGE,
-    VOICEPRINT_MENU, VOICEPRINT_ENROLL_PAGE, VOICEPRINT_RECOGNIZE_PAGE,
+    FACE_MENU, FACE_CAPTURE_PAGE, FACE_RECOGNITION_PAGE, NETWORK_TIME, CLOCK_PAGE,
+    VOICEPRINT_MENU, VOICEPRINT_ENROLL_PAGE, VOICEPRINT_RECOGNIZE_PAGE, REMINDERS, SYSTEM_STATUS,
 } page_t;
 typedef enum { EDGE_LEFT, EDGE_RIGHT, EDGE_BOTTOM, EDGE_NONE } edge_t;
 typedef enum { OPEN_TOOL, BUTTON_BACK, EDGE_BACK, EDGE_HOME } route_t;
@@ -46,8 +49,8 @@ enum {
 
 static const char *const page_names[] = {
     "HOME", "TIMER", "CAMERA", "SETTINGS", "BRIGHTNESS", "SOUND", "NETWORK", "BLUETOOTH", "RADIO", "LEVEL",
-    "VOICE", "FACE_MENU", "FACE_CAPTURE", "FACE_RECOGNITION",
-    "VOICEPRINT_MENU", "VOICEPRINT_ENROLL", "VOICEPRINT_RECOGNIZE",
+    "VOICE", "FACE_MENU", "FACE_CAPTURE", "FACE_RECOGNITION", "NETWORK_TIME", "CLOCK",
+    "VOICEPRINT_MENU", "VOICEPRINT_ENROLL", "VOICEPRINT_RECOGNIZE", "REMINDERS", "SYSTEM_STATUS",
 };
 static const char *const edge_names[] = {"LEFT", "RIGHT", "BOTTOM"};
 static const char *const route_names[] = {"OPEN_TOOL", "BUTTON_BACK", "EDGE_BACK", "EDGE_HOME"};
@@ -124,7 +127,8 @@ static void route_home(void *arg)
         return;
     }
     const bool settings_child = current_page == BRIGHTNESS || current_page == SOUND ||
-        current_page == NETWORK || current_page == BLUETOOTH;
+        current_page == NETWORK || current_page == BLUETOOTH || current_page == NETWORK_TIME ||
+        current_page == SYSTEM_STATUS;
     page_t destination = HOME;
     if (route != EDGE_HOME) {
         if (settings_child) destination = SETTINGS;
@@ -181,7 +185,8 @@ static void read_touch_with_navigation(lv_indev_drv_t *driver, lv_indev_data_t *
             touch.start = point;
             touch.page = current_page;
             touch.edge = current_page == HOME || full_panel ? EDGE_NONE : start_edge(point);
-            if (touch.edge != EDGE_BOTTOM && level_control && lv_obj_hit_test(level_control, &point)) {
+            if (touch.edge != EDGE_BOTTOM && (current_page == CLOCK_PAGE ||
+                    (level_control && lv_obj_hit_test(level_control, &point)))) {
                 touch.edge = EDGE_NONE;
             }
             touch.radio_presets = current_page == RADIO && radio_ui_hits_presets(&point);
@@ -398,14 +403,13 @@ static void refresh_menu_status(lv_timer_t *timer)
 static void menu_heading(const char *title, const lv_font_t *font)
 {
     enum {
-        TITLE_X = 14, TITLE_Y = 12, ICON_H = 16, WIFI_W = 21, STATUS_GAP = 7,
+        TITLE_X = 14, ICON_H = 16, WIFI_W = 21, STATUS_GAP = 7,
         WIFI_X = BOARD_WIDTH - UI_INSET - 4 - WIFI_W,
     };
-    const int icon_y = TITLE_Y + (font->line_height - ICON_H) / 2;
-    lv_obj_t *heading = label(root, title, TITLE_X, TITLE_Y, font, 0xf5f8ff);
-    lv_obj_set_width(heading, WIFI_X - STATUS_GAP - TITLE_X);
+    lv_obj_t *heading = label(root, title, TITLE_X, ui_header_top(font->line_height), font, 0xf5f8ff);
+    lv_obj_set_width(heading, UI_CLOCK_LEFT - STATUS_GAP - TITLE_X);
     lv_label_set_long_mode(heading, LV_LABEL_LONG_DOT);
-    menu_wifi_icon = launcher_shape(root, WIFI_X, icon_y, WIFI_W, ICON_H, 0);
+    menu_wifi_icon = launcher_shape(root, WIFI_X, ui_header_top(ICON_H), WIFI_W, ICON_H, 0);
     lv_obj_add_event_cb(menu_wifi_icon, draw_menu_signal, LV_EVENT_DRAW_MAIN, NULL);
     refresh_menu_status(NULL);
     lv_timer_reset(menu_status_timer);
@@ -430,6 +434,15 @@ static void launcher_level_icon(lv_obj_t *tile)
     lv_obj_set_style_border_color(ring, lv_color_hex(0xf8fbff), 0);
     lv_obj_set_style_border_width(ring, 3, 0);
     launcher_fill(launcher_shape(tile, 23, 23, 10, 10, LV_RADIUS_CIRCLE), 0xf8fbff);
+}
+
+static void launcher_clock_icon(lv_obj_t *tile)
+{
+    lv_obj_t *ring = launcher_shape(tile, 12, 12, 32, 32, LV_RADIUS_CIRCLE);
+    lv_obj_set_style_border_color(ring, lv_color_hex(0xf8fbff), 0);
+    lv_obj_set_style_border_width(ring, 3, 0);
+    launcher_fill(launcher_shape(tile, 26, 18, 3, 12, 1), 0xf8fbff);
+    launcher_fill(launcher_shape(tile, 27, 27, 10, 3, 1), 0xf8fbff);
 }
 
 typedef struct {
@@ -473,6 +486,8 @@ static void make_menu_grid(const grid_entry_t *entries, size_t count)
             lv_obj_add_event_cb(tile, draw_sound_tile, LV_EVENT_DRAW_MAIN, NULL);
         } else if (entry->page == LEVEL) {
             launcher_level_icon(tile);
+        } else if (entry->page == CLOCK_PAGE) {
+            launcher_clock_icon(tile);
         } else if (entry->symbol) {
             lv_obj_t *icon = label(tile, entry->symbol, 0, 0, &lv_font_montserrat_32, 0xf8fbff);
             lv_obj_center(icon);
@@ -499,7 +514,9 @@ static void make_home(void)
         {LEVEL, "水平仪", NULL, 0x3b775a},
         {VOICE, "小智 AI", LV_SYMBOL_CALL, 0x8b5177},
         {FACE_MENU, "人脸识别", LV_SYMBOL_EYE_OPEN, 0x915f42},
+        {CLOCK_PAGE, "时钟", NULL, 0x425e9c},
         {VOICEPRINT_MENU, "声纹识别", LV_SYMBOL_VOLUME_MAX, 0x674b88},
+        {REMINDERS, "语音提醒", LV_SYMBOL_BELL, 0x765221},
     };
     menu_heading("掌上工具", &ui_font);
     make_menu_grid(apps, sizeof(apps) / sizeof(apps[0]));
@@ -640,6 +657,8 @@ static void make_settings(void)
         {SOUND, "声音", NULL, 0x9a4d70},
         {NETWORK, "Wi-Fi", LV_SYMBOL_WIFI, 0x36774a},
         {BLUETOOTH, "蓝牙", LV_SYMBOL_BLUETOOTH, 0x4055a3},
+        {NETWORK_TIME, "网络对时", LV_SYMBOL_REFRESH, 0x3469bd},
+        {SYSTEM_STATUS, "系统状态", LV_SYMBOL_LIST, 0x35647f},
     };
     menu_heading("系统设置", &ui_font);
     make_menu_grid(settings, sizeof(settings) / sizeof(settings[0]));
@@ -689,7 +708,7 @@ static void make_camera(void)
         camera_image.data = camera_pixels;
         lv_img_set_src(camera_view, &camera_image);
     }
-    camera_status = ui_page_chrome(root, "GC2145", &ui_font, back_clicked, NULL,
+    camera_status = ui_page_chrome(root, "GC2145", &wifi_name_font, back_clicked, NULL,
         camera_pixels ? "读取相机" : "相机不可用");
 
     if (camera_pixels) {
@@ -722,9 +741,12 @@ static void show_page(page_t page, route_t route)
     level_control = NULL;
     level_value = NULL;
     current_page = page;
+    clock_ui_show_header(page != CLOCK_PAGE);
 
     if (page == HOME) make_home();
     if (page == TIMER) timer_ui_open(root, back_clicked, timer_alert);
+    if (page == CLOCK_PAGE) clock_ui_open(root);
+    if (page == REMINDERS) reminders_ui_open(root, back_clicked);
     if (page == CAMERA) make_camera();
     if (page == RADIO) radio_ui_open(root, preferences.volume, radio_apply_volume, back_clicked);
     if (page == LEVEL) level_ui_open(root, back_clicked);
@@ -746,6 +768,11 @@ static void show_page(page_t page, route_t route)
     if (page == BLUETOOTH) {
         header("蓝牙设置");
         bt_ui_open(root);
+    }
+    if (page == SYSTEM_STATUS) system_status_ui_open(root, &preferences, back_clicked);
+    if (page == NETWORK_TIME) {
+        ui_page_chrome(root, "网络对时", &wifi_name_font, back_clicked, NULL, NULL);
+        clock_ui_settings(root);
     }
     if (page == CAMERA) {
         lv_timer_reset(work_ui_timer);
@@ -928,6 +955,11 @@ static void camera_health(void *context)
     ticks = next_ticks;
 }
 
+static unsigned reminder_volume(void)
+{
+    return atomic_load(&playback_volume);
+}
+
 void app_main(void)
 {
     const esp_err_t pref_result = preferences_load(&preferences);
@@ -958,6 +990,8 @@ void app_main(void)
     lv_group_set_default(key_focus);
     menu_status_timer = lv_timer_create(refresh_menu_status, 1500, NULL);
     make_home();
+    clock_ui_mount();
+    reminders_init(reminder_volume);
     lv_timer_create(poll_physical_keyboard, 25, NULL);
     lv_disp_t *display = lv_disp_get_default();
     display->driver->monitor_cb = display_refreshed;

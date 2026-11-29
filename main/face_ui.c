@@ -166,7 +166,7 @@ bool face_ui_open(lv_obj_t *screen, face_mode_t mode, lv_event_cb_t back)
     lv_obj_t *top = surface(body, 0, 0, BOARD_WIDTH, 41, 0x101b29);
     lv_obj_set_style_bg_opa(top, LV_OPA_80, 0);
     key(top, 6, 4, 60, "返回", 0x293d55, back);
-    lv_obj_align(label(top, mode == FACE_ENROLL ? "采集人脸" : "人脸识别", 0xf3f7ff), LV_ALIGN_CENTER, 0, 0);
+    lv_obj_align(label(top, mode == FACE_ENROLL ? "采集人脸" : "人脸识别", 0xf3f7ff), LV_ALIGN_RIGHT_MID, -8, 0);
 
     const bool enrolling = mode == FACE_ENROLL;
     lv_obj_t *bottom = surface(body, 0, enrolling ? 163 : 192, BOARD_WIDTH, enrolling ? 77 : 48, 0x101b29);

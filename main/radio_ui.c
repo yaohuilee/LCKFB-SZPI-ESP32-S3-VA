@@ -11,7 +11,7 @@ LV_FONT_DECLARE(ui_font);
 enum {
     INSET = 6, GAP = 8, PANEL_WIDTH = BOARD_WIDTH - INSET * 2,
     COLUMNS = 3, PRESETS = COLUMNS * 2,
-    DISPLAY_HEIGHT = 60, POWER_WIDTH = 72, DISPLAY_WIDTH = PANEL_WIDTH - POWER_WIDTH - GAP,
+    DISPLAY_HEIGHT = 67, POWER_WIDTH = 72, DISPLAY_WIDTH = PANEL_WIDTH - POWER_WIDTH - GAP,
     CONTROL_HEIGHT = 42, CONTROL_Y = BOARD_HEIGHT - INSET - CONTROL_HEIGHT,
     PRESET_Y = INSET + DISPLAY_HEIGHT + GAP,
     PRESET_END = CONTROL_Y - GAP,
@@ -201,11 +201,11 @@ void radio_ui_open(lv_obj_t *screen, unsigned volume, void (*apply_volume)(unsig
     lv_obj_set_style_bg_color(display, lv_color_hex(0x102c31), 0);
     lv_obj_set_style_bg_opa(display, LV_OPA_COVER, 0);
     view.station = caption(display, "", &ui_font, 0xc9fae4);
-    lv_obj_set_pos(view.station, 12, 7);
+    lv_obj_set_pos(view.station, 12, 20);
     lv_obj_set_width(view.station, DISPLAY_WIDTH - 24);
     lv_label_set_long_mode(view.station, LV_LABEL_LONG_DOT);
     view.status = caption(display, "", &ui_font, 0x9bc4ba);
-    lv_obj_set_pos(view.status, 12, 34);
+    lv_obj_set_pos(view.status, 12, 43);
     view.level = caption(display, "", &ui_font, 0xc9fae4);
     lv_obj_align(view.level, LV_ALIGN_BOTTOM_RIGHT, -10, -8);
     update_volume();

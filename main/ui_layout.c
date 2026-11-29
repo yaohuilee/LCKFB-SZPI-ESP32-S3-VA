@@ -1,6 +1,7 @@
 #include "ui_layout.h"
 
 LV_FONT_DECLARE(ui_font);
+LV_FONT_DECLARE(wifi_name_font);
 
 lv_obj_t *ui_page_body(lv_obj_t *screen)
 {
@@ -41,10 +42,12 @@ void ui_gesture_bar(lv_obj_t *screen)
 lv_obj_t *ui_page_chrome(lv_obj_t *screen, const char *title, const lv_font_t *title_font,
     lv_event_cb_t back_cb, void *context, const char *status)
 {
-    enum { TITLE_X = 70, TITLE_Y = 9, STATUS_WIDTH = 166 };
+    enum { TITLE_X = 67, BACK_HEIGHT = 30, STATUS_WIDTH = BOARD_WIDTH - UI_CLOCK_RIGHT - 2 * UI_INSET };
+    const lv_font_t *font = title_font ? title_font : &ui_font;
+    const lv_coord_t title_y = ui_header_top(font->line_height);
     lv_obj_t *back = lv_btn_create(screen);
-    lv_obj_set_pos(back, UI_INSET, 4);
-    lv_obj_set_size(back, 56, 30);
+    lv_obj_set_pos(back, UI_INSET, ui_header_top(BACK_HEIGHT));
+    lv_obj_set_size(back, 56, BACK_HEIGHT);
     lv_obj_set_style_bg_color(back, lv_color_hex(0x263b53), 0);
     lv_obj_set_style_radius(back, 10, 0);
     lv_obj_set_style_shadow_width(back, 0, 0);
@@ -58,9 +61,13 @@ lv_obj_t *ui_page_chrome(lv_obj_t *screen, const char *title, const lv_font_t *t
     lv_obj_center(caption);
 
     lv_obj_t *heading = lv_label_create(screen);
-    lv_obj_set_pos(heading, TITLE_X, TITLE_Y);
-    lv_obj_set_width(heading, BOARD_WIDTH - TITLE_X - UI_INSET - (status ? STATUS_WIDTH + UI_CONTROL_GAP : 0));
-    lv_obj_set_style_text_font(heading, title_font ? title_font : &ui_font, 0);
+    lv_obj_set_width(heading, status ? UI_CLOCK_LEFT - TITLE_X - 2 : STATUS_WIDTH);
+    if (status) lv_obj_set_pos(heading, TITLE_X, title_y);
+    else {
+        lv_obj_align(heading, LV_ALIGN_TOP_RIGHT, -UI_INSET, title_y);
+        lv_obj_set_style_text_align(heading, LV_TEXT_ALIGN_RIGHT, 0);
+    }
+    lv_obj_set_style_text_font(heading, font, 0);
     lv_obj_set_style_text_color(heading, lv_color_hex(0xf5f8ff), 0);
     lv_label_set_long_mode(heading, LV_LABEL_LONG_DOT);
     lv_label_set_text(heading, title);
@@ -70,8 +77,8 @@ lv_obj_t *ui_page_chrome(lv_obj_t *screen, const char *title, const lv_font_t *t
     if (!status) return NULL;
     lv_obj_t *right = lv_label_create(screen);
     lv_obj_set_width(right, STATUS_WIDTH);
-    lv_obj_align(right, LV_ALIGN_TOP_RIGHT, -UI_INSET, TITLE_Y);
-    lv_obj_set_style_text_font(right, &ui_font, 0);
+    lv_obj_align(right, LV_ALIGN_TOP_RIGHT, -UI_INSET, ui_header_top(wifi_name_font.line_height));
+    lv_obj_set_style_text_font(right, &wifi_name_font, 0);
     lv_obj_set_style_text_color(right, lv_color_white(), 0);
     lv_obj_set_style_text_align(right, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_set_style_bg_opa(right, LV_OPA_TRANSP, 0);
