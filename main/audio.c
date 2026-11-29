@@ -175,6 +175,13 @@ esp_err_t audio_tts_begin(unsigned volume)
     return begin_output(volume, false, 16000, pdMS_TO_TICKS(100));
 }
 
+#ifdef SZPI_LOCAL_FC
+esp_err_t audio_game_begin(unsigned volume)
+{
+    return begin_output(volume, false, BOARD_AUDIO_VOICE_HZ, pdMS_TO_TICKS(50));
+}
+#endif
+
 esp_err_t audio_output_set_volume(unsigned volume)
 {
     if (esp_codec_dev_set_out_vol(speaker, (int)volume) != ESP_CODEC_DEV_OK) return ESP_FAIL;

@@ -18,6 +18,9 @@ esp_err_t audio_output_set_volume(unsigned volume);
 esp_err_t audio_output_write(void *pcm, size_t size);
 esp_err_t audio_output_end(void);
 esp_err_t audio_tts_begin(unsigned volume);
+#ifdef SZPI_LOCAL_FC
+esp_err_t audio_game_begin(unsigned volume);
+#endif
 esp_err_t audio_output_write_mono(const int16_t *pcm, size_t samples);
 esp_err_t audio_tts_drain(void);
 esp_err_t audio_play_tone(unsigned volume, bool (*requested)(void *), void *context);

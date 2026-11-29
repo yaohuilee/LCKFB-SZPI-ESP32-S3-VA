@@ -194,9 +194,17 @@ esp_err_t board_display_init(unsigned brightness)
 
     const lvgl_port_cfg_t port = ESP_LVGL_PORT_INIT_CONFIG();
     ESP_RETURN_ON_ERROR(lvgl_port_init(&port), TAG, "LVGL");
+#ifdef SZPI_LOCAL_FC
+    // FC rendering already uses one stripe. Leave internal DMA memory for the camera, I2S and Wi-Fi.
+    enum { DRAW_BUFFER_ROWS = 12 };
+    const bool double_buffer = false;
+#else
+    enum { DRAW_BUFFER_ROWS = 20 };
+    const bool double_buffer = true;
+#endif
     const lvgl_port_display_cfg_t display = {
         .io_handle = lcd_io, .panel_handle = panel,
-        .buffer_size = BOARD_WIDTH * 20, .double_buffer = true,
+        .buffer_size = BOARD_WIDTH * DRAW_BUFFER_ROWS, .double_buffer = double_buffer,
         .hres = BOARD_WIDTH, .vres = BOARD_HEIGHT,
         .rotation = {.swap_xy = true, .mirror_x = true},
         .flags = {.buff_dma = true},
@@ -256,6 +264,27 @@ bool board_display_transfer_pending(void)
 {
     return atomic_load(&lcd_transfer_pending);
 }
+
+#ifdef SZPI_LOCAL_FC
+esp_err_t board_game_draw(const uint16_t *pixels, int x, int y, int width, int height)
+{
+    lv_disp_t *display = lv_disp_get_default();
+    lv_disp_draw_buf_t *buffer = lv_disp_get_draw_buf(display);
+    const int rows_per_transfer = (int)buffer->size / width;
+    esp_err_t result = board_display_wait_idle();
+    if (result != ESP_OK || !rows_per_transfer) return result != ESP_OK ? result : ESP_ERR_INVALID_SIZE;
+
+    for (int row = 0; row < height; row += rows_per_transfer) {
+        const int rows = LV_MIN(rows_per_transfer, height - row);
+        const lv_area_t area = {.x1 = x, .x2 = x + width - 1, .y1 = y + row, .y2 = y + row + rows - 1};
+        memcpy(buffer->buf1, pixels + row * width, (size_t)width * rows * sizeof(*pixels));
+        lcd_flush(display->driver, &area, buffer->buf1);
+        result = board_display_wait_idle();
+        if (result != ESP_OK) return result;
+    }
+    return ESP_OK;
+}
+#endif
 
 lv_indev_t *board_touch_input(void)
 {

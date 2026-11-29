@@ -1,6 +1,9 @@
 #include "physical_keyboard.h"
 
 #include <string.h>
+#ifdef SZPI_LOCAL_FC
+#include <stdatomic.h>
+#endif
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -8,6 +11,28 @@
 static QueueHandle_t events;
 static uint8_t previous[6];
 static bool caps_lock;
+#ifdef SZPI_LOCAL_FC
+static atomic_uchar pad_state;
+
+uint8_t physical_keyboard_pad_state(void)
+{
+    return atomic_load(&pad_state);
+}
+
+static void update_pad_state(const uint8_t *codes)
+{
+    static const uint8_t bindings[] = {
+        [0x1d] = PAD_JUMP, [0x1b] = PAD_FIRE, [0x2b] = PAD_SELECT, [0x28] = PAD_START,
+        [0x58] = PAD_START, [0x52] = PAD_UP, [0x51] = PAD_DOWN,
+        [0x50] = PAD_LEFT, [0x4f] = PAD_RIGHT,
+    };
+    uint8_t held = 0;
+    for (size_t i = 0; i < sizeof(previous); ++i) {
+        if (codes[i] < sizeof(bindings)) held |= bindings[codes[i]];
+    }
+    atomic_store(&pad_state, held);
+}
+#endif
 
 bool physical_keyboard_init(void)
 {
@@ -19,6 +44,9 @@ void physical_keyboard_reset(void)
 {
     memset(previous, 0, sizeof(previous));
     caps_lock = false;
+#ifdef SZPI_LOCAL_FC
+    atomic_store(&pad_state, 0);
+#endif
     if (events) xQueueReset(events);
 }
 
@@ -60,6 +88,9 @@ void physical_keyboard_report(const uint8_t *report, size_t length)
     for (size_t i = 0; i < sizeof(previous); ++i) {
         if (codes[i] >= 1 && codes[i] <= 3) return; // HID rollover/error report.
     }
+#ifdef SZPI_LOCAL_FC
+    update_pad_state(codes);
+#endif
 
     const bool shift = (report[0] & 0x22) != 0;
     // Ctrl, Alt, and GUI chords must not insert characters into secure fields.

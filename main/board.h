@@ -19,6 +19,10 @@ enum {
 esp_err_t board_display_init(unsigned brightness);
 esp_err_t board_display_wait_idle(void);
 bool board_display_transfer_pending(void);
+#ifdef SZPI_LOCAL_FC
+// Caller owns the LVGL lock. Reuses its DMA buffer for a full RGB565 viewport.
+esp_err_t board_game_draw(const uint16_t *pixels, int x, int y, int width, int height);
+#endif
 esp_err_t board_camera_start(void);
 void board_camera_stop(void);
 

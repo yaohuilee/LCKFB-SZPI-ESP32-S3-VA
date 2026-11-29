@@ -11,5 +11,6 @@
 | ESP-SR 与 WakeNet 模型 | 由 `espressif/esp-sr` 2.4.7 组件生成模型镜像。该组件本地 `LICENSE` 为 Espressif MIT 变体，文本限定于 Espressif 产品使用。分发编译固件或模型镜像前，核对库和模型随包条款及需要随附的文本。 [Espressif ESP-SR](https://github.com/espressif/esp-sr) |
 | 定时语音提醒与 ESP-TTS | 提醒方式参考本机 BOILON JC-02 的 `prototype/reminders.js`。中文播报由 `espressif/esp-sr` 2.4.7 自带的 ESP-TTS 和小乐语音包生成，语音数据由构建时的依赖提供。 [ESP-TTS 官方文档](https://docs.espressif.com/projects/esp-sr/zh_CN/latest/esp32s3/speech_synthesis/readme.html) · [ESP-SR 许可](https://github.com/espressif/esp-sr/blob/master/LICENSE) |
 | 立创板卡资料与央广电台 | 公开硬件资料作为兼容性参考。收音机访问电台外部网络地址，项目发布范围为播放器源码与操作说明。 [立创资料](https://wiki.lckfb.com/zh-hans/szpi-esp32s3/) · [央广网](https://www.cnr.cn/) |
+| Nofrendo FC 模拟器 | 本地可选构建从 `esp-cpp/nofrendo` 的 `985c399` 编译核心。核心源码头标注 GNU Library General Public License 第 2 版（LGPL-2.0）。仓库仅发布接入代码和构建说明。卡带 ROM 及含 ROM 的镜像留在本机。 [固定上游版本](https://github.com/esp-cpp/nofrendo/tree/985c399229712b6a0bb7ffa64d7a658c95de7fd6/nofrendo) · [本地构建说明](modules/fc.md) |
 
 项目自有源码和文档采用 [根目录 MIT 许可证](../LICENSE)。第三方内容沿用上表列出的许可与版权声明。

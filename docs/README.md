@@ -14,6 +14,7 @@
 | [时钟与网络对时](modules/clock.md) | 顶栏时间、全屏时钟、SNTP 和 UTC+8 |
 | [离线语音提醒](modules/reminders.md) | 单次、每日、时段循环、小乐音库和扬声器占用 |
 | [系统设置与状态](modules/settings.md) | Wi-Fi、BLE HID、共用键盘、亮度、音量和系统状态 |
+| [本地 FC 游戏](modules/fc.md) | 两个游戏入口、K809 操作和本地构建 |
 
 ## 开发与发布
 

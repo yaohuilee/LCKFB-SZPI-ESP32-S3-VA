@@ -4,5 +4,11 @@
 /sdkconfig.old
 *.log
 /.local/
+*.nes
+*.rom
+*.bin
+*.elf
+*.hex
+*.uf2
 __pycache__/
 

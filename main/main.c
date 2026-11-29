@@ -20,6 +20,10 @@
 #include "radio_ui.h"
 #include "reminders.h"
 #include "system_status_ui.h"
+#ifdef SZPI_LOCAL_FC
+#include "fc_game.h"
+#include "freertos/idf_additions.h"
+#endif
 #include "wifi_manager.h"
 #include "wifi_ui.h"
 #include "ui_layout.h"
@@ -35,6 +39,9 @@ typedef enum {
     HOME, TIMER, CAMERA, SETTINGS, BRIGHTNESS, SOUND, NETWORK, BLUETOOTH, RADIO, LEVEL, VOICE,
     FACE_MENU, FACE_CAPTURE_PAGE, FACE_RECOGNITION_PAGE, NETWORK_TIME, CLOCK_PAGE,
     VOICEPRINT_MENU, VOICEPRINT_ENROLL_PAGE, VOICEPRINT_RECOGNIZE_PAGE, REMINDERS, SYSTEM_STATUS,
+#ifdef SZPI_LOCAL_FC
+    CONTRA, MARIO,
+#endif
 } page_t;
 typedef enum { EDGE_LEFT, EDGE_RIGHT, EDGE_BOTTOM, EDGE_NONE } edge_t;
 typedef enum { OPEN_TOOL, BUTTON_BACK, EDGE_BACK, EDGE_HOME } route_t;
@@ -51,6 +58,9 @@ static const char *const page_names[] = {
     "HOME", "TIMER", "CAMERA", "SETTINGS", "BRIGHTNESS", "SOUND", "NETWORK", "BLUETOOTH", "RADIO", "LEVEL",
     "VOICE", "FACE_MENU", "FACE_CAPTURE", "FACE_RECOGNITION", "NETWORK_TIME", "CLOCK",
     "VOICEPRINT_MENU", "VOICEPRINT_ENROLL", "VOICEPRINT_RECOGNIZE", "REMINDERS", "SYSTEM_STATUS",
+#ifdef SZPI_LOCAL_FC
+    "CONTRA", "MARIO",
+#endif
 };
 static const char *const edge_names[] = {"LEFT", "RIGHT", "BOTTOM"};
 static const char *const route_names[] = {"OPEN_TOOL", "BUTTON_BACK", "EDGE_BACK", "EDGE_HOME"};
@@ -497,6 +507,9 @@ static void make_menu_grid(const grid_entry_t *entries, size_t count)
 
         const lv_font_t *font = entry->page >= FACE_MENU ? &wifi_name_font : &ui_font;
         lv_obj_t *name = label(cell, entry->name, 0, 0, font, 0xf5f8ff);
+#ifdef SZPI_LOCAL_FC
+        if (entry->page == MARIO) lv_obj_set_style_text_letter_space(name, -2, 0);
+#endif
         lv_obj_set_width(name, width);
         lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
         lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
@@ -517,6 +530,10 @@ static void make_home(void)
         {CLOCK_PAGE, "时钟", NULL, 0x425e9c},
         {VOICEPRINT_MENU, "声纹识别", LV_SYMBOL_VOLUME_MAX, 0x674b88},
         {REMINDERS, "语音提醒", LV_SYMBOL_BELL, 0x765221},
+#ifdef SZPI_LOCAL_FC
+        {CONTRA, "魂斗罗", LV_SYMBOL_PLAY, 0x915044},
+        {MARIO, "超级马力欧兄弟", LV_SYMBOL_PLAY, 0x2d7850},
+#endif
     };
     menu_heading("掌上工具", &ui_font);
     make_menu_grid(apps, sizeof(apps) / sizeof(apps[0]));
@@ -741,12 +758,20 @@ static void show_page(page_t page, route_t route)
     level_control = NULL;
     level_value = NULL;
     current_page = page;
-    clock_ui_show_header(page != CLOCK_PAGE);
+    clock_ui_show_header(page != CLOCK_PAGE
+#ifdef SZPI_LOCAL_FC
+        && page != CONTRA && page != MARIO
+#endif
+    );
 
     if (page == HOME) make_home();
     if (page == TIMER) timer_ui_open(root, back_clicked, timer_alert);
     if (page == CLOCK_PAGE) clock_ui_open(root);
     if (page == REMINDERS) reminders_ui_open(root, back_clicked);
+#ifdef SZPI_LOCAL_FC
+    if (page == CONTRA || page == MARIO)
+        fc_game_open(root, page == CONTRA ? FC_GAME_CONTRA : FC_GAME_MARIO, back_clicked, preferences.volume);
+#endif
     if (page == CAMERA) make_camera();
     if (page == RADIO) radio_ui_open(root, preferences.volume, radio_apply_volume, back_clicked);
     if (page == LEVEL) level_ui_open(root, back_clicked);
@@ -908,6 +933,9 @@ static void poll_physical_keyboard(lv_timer_t *timer)
             if (current_page != HOME) back_clicked(NULL);
             break;
         }
+#ifdef SZPI_LOCAL_FC
+        if (current_page == CONTRA || current_page == MARIO) continue;
+#endif
         if ((key.kind == KEY_LEFT || key.kind == KEY_RIGHT) &&
             focused && lv_obj_check_type(focused, &lv_slider_class)) {
             lv_group_send_data(key_focus, key.kind == KEY_LEFT ? LV_KEY_LEFT : LV_KEY_RIGHT);
@@ -962,6 +990,10 @@ static unsigned reminder_volume(void)
 
 void app_main(void)
 {
+#ifdef SZPI_LOCAL_FC
+    // Prefer PSRAM for ordinary allocations above 256 bytes; DMA requests keep their explicit caps.
+    heap_caps_malloc_extmem_enable(256);
+#endif
     const esp_err_t pref_result = preferences_load(&preferences);
     if (pref_result != ESP_OK) ESP_LOGW("SETTINGS", "load failed: %s", esp_err_to_name(pref_result));
     atomic_store(&playback_volume, preferences.volume);
@@ -971,10 +1003,19 @@ void app_main(void)
     bt_manager_start();
     ESP_ERROR_CHECK(audio_output_init());
     radio_init();
+#ifdef SZPI_LOCAL_FC
+    // These workers use DMA through their drivers. Their task stacks do not need internal RAM.
+    const UBaseType_t stack_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+    ESP_ERROR_CHECK(xTaskCreateWithCaps(audio_worker, "audio_tone", 4096, NULL, 4, &audio_task, stack_caps)
+        == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
+    ESP_ERROR_CHECK(xTaskCreateWithCaps(camera_worker, "camera_preview", 6144, NULL, 4, &camera_task, stack_caps)
+        == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
+#else
     ESP_ERROR_CHECK(xTaskCreate(audio_worker, "audio_tone", 4096, NULL, 4, &audio_task)
         == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
     ESP_ERROR_CHECK(xTaskCreate(camera_worker, "camera_preview", 6144, NULL, 4, &camera_task)
         == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
+#endif
 
     lvgl_port_lock(0);
     root = lv_scr_act();

@@ -11,6 +11,8 @@ idf.py set-target esp32s3
 idf.py build
 ```
 
+默认构建关闭 FC 游戏。已准备本地卡带文件时，按[本地 FC 构建说明](modules/fc.md)单独启用。
+
 ## 选择烧录方式
 
 | 场景 | 使用方式 |

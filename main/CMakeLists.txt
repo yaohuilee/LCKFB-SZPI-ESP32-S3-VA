@@ -23,3 +23,8 @@ if(NOT reminder_partition_size OR reminder_voice_size GREATER reminder_partition
 endif()
 target_compile_definitions(${COMPONENT_LIB} PRIVATE REMINDER_MODEL_BYTES=${reminder_voice_size})
 esptool_py_flash_to_partition(flash "tts_voice" "${reminder_voice}")
+
+option(SZPI_LOCAL_FC "Include the two locally supplied FC cartridges" OFF)
+if(SZPI_LOCAL_FC)
+    include(local_fc.cmake)
+endif()
