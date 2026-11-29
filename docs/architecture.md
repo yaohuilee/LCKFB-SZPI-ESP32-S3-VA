@@ -1,23 +1,24 @@
-# 工程结构
+# 工程结构与资源生命周期
 
-| 区域 | 职责 |
+## 导航与输入
+
+`main/main.c` 管理页面、每行三图标的启动器以及手势路由。设置和识别子菜单使用首个「返回」图标。常规页面复用顶栏、工作区及底部手势条。普通页面的屏内边缘起点带宽为 18 像素，向内滑动至少 24 像素，并且主方向位移大于横向偏移。触控只上报屏内坐标，动作从屏内按下开始。
+
+计时器、收音机、水平仪、小智和人脸工作页分配整屏给专用交互，使用各自的退出控件。全屏时钟只识别底边上滑回主页。蓝牙 HID 输入可驱动共享键盘和指针，兼容鼠标报告可操作支持滚动的区域。 [页面路由](../main/main.c) · [通用布局](../main/ui_layout.c) · [系统设置](modules/settings.md)
+
+## 模块与资源
+
+| 区域 | 负责内容 |
 | --- | --- |
-| `main/main.c`、`main/ui_layout.c` | 页面导航、网格、通用工作区、触屏手势、计时器和相机画面。 |
-| `main/board.c`、`main/audio.c` | 显示、触控、GC2145、QMI8658、音频输出与 ES7210 采集。 |
-| `main/wifi_*.c`、`main/bt_*.c`、`main/touch_keyboard.c` | 网络和 BLE HID 设置、保存、复用的触屏键盘及指针。 |
-| `main/radio*.c`、`main/level_ui.c` | HLS/AAC 收音机、QMI8658 水平仪。 |
-| `main/voice_ui.c`、`main/voice/` | 字幕界面、小智绑定、传输协议、AFE/WakeNet、Opus 编解码及设备工具。 |
+| [板级驱动](../main/board.c)与[音频驱动](../main/audio.c) | 显示、触控、GC2145、QMI8658、ES8311 输出和 ES7210 采集。 |
+| [系统设置与状态](modules/settings.md) | Wi-Fi、BLE HID、共享输入、偏好设置、只读状态。 |
+| [网络对时](modules/clock.md)与[语音提醒](modules/reminders.md) | 系统时间、时钟视图、定时调度和 ESP-TTS。 |
+| [计时器](modules/timer.md)、[收音机](modules/radio.md)和[水平仪](modules/level.md) | 独立工具页、控制逻辑和资源回收。 |
+| [相机](modules/camera.md)、[人脸](modules/face.md)和[声纹](modules/voiceprint.md) | 图像采集、本机识别及本地特征档案。 |
+| [小智 AI](modules/xiaozhi.md) | 对话界面、设备绑定、会话协议、音频编解码和唤醒打断。 |
 
-## 页面与资源生命周期
+开关页面时，LVGL 负责控件与界面定时器的生命周期。离开计时器、相机、收音机、水平仪、小智、人脸和声纹工具时，会停止相应的计时、采样、会话或播放。系统状态页关闭后停止轮询。Wi-Fi、BLE、对时和启用的语音提醒属于跨页面运行的服务。
 
-LVGL 页面负责控件生命周期。离开计时器停止倒计时，相机归还帧缓冲，收音机停止拉流和输出，水平仪让传感器回待机，小智结束音频会话。Wi-Fi、蓝牙连接管理以及亮度和音量设置属于系统服务。
+扬声器由音频驱动互斥管理。正在使用扬声器的工具会影响排队的语音提醒。相机缓冲、较大的音频缓冲和部分任务栈使用 PSRAM，I²S 与相机 DMA 还要消耗内部内存。评估相机能否重新分配缓冲时，同时看内部 DMA 空闲总量和最大连续块。 [音频驱动](../main/audio.c) · [相机验收](validation.md#相机-dma-修复复测)
 
-双工对话使用 ES7210 的 MIC1 拾音和 MIC3 播放参考。板侧按 24 kHz 采集，重采样到 16 kHz 后用 Opus 上行。播报期间使用 AFE 回声消除和 WakeNet。本项目使用 PSRAM 分配音频任务栈和较大的普通缓冲，给 I²S DMA 和任务控制块留出内部 RAM。
-
-## 小智服务
-
-联网后从官方端点获取设备配置。身份使用设备自身 Wi-Fi Station MAC 和持久化 UUID，绑定资料和服务颁发的连接参数在设备运行时获得。MQTT + UDP 为主要对话路径，WSS 为连接备用路径，当前实机对话证据来自 MQTT + UDP。
-
-普通回复播完后经过约 1 秒的尾部唤醒检测，再续听，并发送这段时间缓存的输入。触屏打断后直接续听。若播报中命中「你好小智」，设备结束当前播放并发送官方唤醒请求，接收云端回复音频后续听。服务发出 `goodbye` 时关闭音频通道并回到待命。 [官方板级适配](https://github.com/78/xiaozhi-esp32/tree/v2.6.0/main/boards/lckfb/szpi-esp32s3) · [官方设备协议](https://github.com/78/xiaozhi-esp32/blob/v2.6.0/docs/websocket.md)
-
-网络配置、设备身份和使用者设置保存在 NVS。关键词模型通过 ESP-SR 组件构建到独立 `model` 分区。 [工程分区表](../partitions.csv)
+网络配置、设备身份、对时来源、提醒与识别特征保存在设备 NVS。WakeNet 和小乐音库分别使用 `model` 与 `tts_voice` 分区。 [构建与分区](build.md)
