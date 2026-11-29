@@ -39,3 +39,7 @@ idf.py build
 - [功能验收记录与复测步骤](docs/validation.md)
 - [第三方来源与许可清单](docs/third-party.md)
 - [首发范围与本地发布计划](docs/release-plan.md)
+
+## 许可证
+
+项目自有源码和文档采用 [MIT 许可证](LICENSE)。小智、BOILON JC-02、Noto Sans SC 字形和构建依赖适用各自的许可，详情见 [第三方清单](docs/third-party.md)。

@@ -22,7 +22,9 @@
 #include "freertos/task.h"
 #include "wifi_manager.h"
 
-// Adapted from boilon-jc02-speaker/local-demo/main/radio.c.
+// Adapted from the BOILON JC-02 radio prototype. The related public implementation
+// is main/radio.c at 9773dd3edb4088587b54766bff1994509874ac37 in boilon-jc02-speaker.
+// See voice/LICENSE.jc02 for the project's MIT copyright and permission notice.
 #define TAG "RADIO"
 
 enum { BUFFER_COUNT = 2, SEGMENT_BYTES = 512 * 1024, PCM_BYTES = 16384 };
