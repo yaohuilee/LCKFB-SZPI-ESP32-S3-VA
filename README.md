@@ -38,6 +38,7 @@ idf.py build
 - [工程结构与数据流](docs/architecture.md)
 - [功能验收记录与复测步骤](docs/validation.md)
 - [第三方来源与许可清单](docs/third-party.md)
+- [字库来源与生成方法](docs/fonts.md)
 - [首发范围与本地发布计划](docs/release-plan.md)
 
 ## 许可证
