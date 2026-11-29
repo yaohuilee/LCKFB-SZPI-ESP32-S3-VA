@@ -13,6 +13,8 @@
 
 两个入口共用 Nofrendo 核心、320 × 240 屏幕和板载音频。模拟器以约 60 FPS 运行，256 × 224 的游戏画面居中显示，LCD 刷新率单独统计。退出后停止模拟和 PCM 输出，并释放会话的卡带副本及帧缓冲。 [接入代码](../../main/fc_game.c) · [COM18 验收](../validation.md#本地-fc-游戏与退出回归)
 
+最终实机回归中，两款游戏的模拟帧率均为 59.8–59.9 FPS，LCD 实际刷新为 23.6–26.2 FPS。两款游戏退出后，依次验证了小智 AI 连续对话、GC2145 预览和收音机播放。 [内存配置](../architecture.md#本地-fc-的内存配置) · [实机测量](../validation.md#本地-fc-游戏与退出回归)
+
 ## 本地构建
 
 默认构建保持 `SZPI_LOCAL_FC` 关闭。启用时，在工程根目录准备下列本地文件。ROM 大小指 iNES 文件，包含 16 字节文件头。
@@ -27,7 +29,9 @@
 ```sh
 git clone https://github.com/esp-cpp/nofrendo.git .local/nes-core-size
 git -C .local/nes-core-size checkout --detach 985c399229712b6a0bb7ffa64d7a658c95de7fd6
-idf.py -B build -D SZPI_LOCAL_FC=ON build
+idf.py -B .local/build-fc -D SZPI_LOCAL_FC=ON build
 ```
 
-启用时，两份 ROM 会嵌入生成的应用镜像。ROM、含 ROM 的固件和原始串口日志仅保存在本机。切回普通固件时，显式使用 `idf.py -B build -D SZPI_LOCAL_FC=OFF build`，以覆盖先前的 CMake 缓存。 [第三方来源与许可](../third-party.md) · [烧录方式](../build.md#选择烧录方式)
+启用时，两份 ROM 会嵌入 `.local/build-fc/` 中的应用镜像。烧录同一个构建目录时，在烧录命令中使用 `-B .local/build-fc`。分区表和模型已正确安装的板卡可以仅更新应用，用 `idf.py -B .local/build-fc -p <原生USB端口> app-flash`。 [烧录方式](../build.md#选择烧录方式)
+
+ROM、含 ROM 的固件和原始串口日志仅保存在本机。可以在默认 `build/` 目录独立构建普通固件，也可以在复用构建目录时显式传入 `-D SZPI_LOCAL_FC=OFF`。 [默认构建](../build.md) · [第三方来源与许可](../third-party.md)
