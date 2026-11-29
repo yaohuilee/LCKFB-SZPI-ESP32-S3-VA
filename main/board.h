@@ -7,6 +7,10 @@
 #include "esp_err.h"
 #include "lvgl.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 enum {
     BOARD_WIDTH = 320,
     BOARD_HEIGHT = 240,
@@ -31,3 +35,7 @@ esp_err_t board_set_brightness(unsigned percent);
 esp_err_t board_speaker_enable(bool enabled);
 
 lv_indev_t *board_touch_input(void);
+
+#ifdef __cplusplus
+}
+#endif

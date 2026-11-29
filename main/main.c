@@ -8,7 +8,9 @@
 #include "bt_manager.h"
 #include "bt_mouse.h"
 #include "bt_ui.h"
+#include "face_tool.h"
 #include "level_ui.h"
+#include "timer_ui.h"
 #include "voice_ui.h"
 #include "touch_keyboard.h"
 #include "preferences.h"
@@ -23,8 +25,12 @@
 #include "esp_timer.h"
 
 LV_FONT_DECLARE(ui_font);
+LV_FONT_DECLARE(wifi_name_font);
 
-typedef enum { HOME, TIMER, CAMERA, SETTINGS, BRIGHTNESS, SOUND, NETWORK, BLUETOOTH, RADIO, LEVEL, VOICE } page_t;
+typedef enum {
+    HOME, TIMER, CAMERA, SETTINGS, BRIGHTNESS, SOUND, NETWORK, BLUETOOTH, RADIO, LEVEL, VOICE,
+    FACE_MENU, FACE_CAPTURE_PAGE, FACE_RECOGNITION_PAGE,
+} page_t;
 typedef enum { EDGE_LEFT, EDGE_RIGHT, EDGE_BOTTOM, EDGE_NONE } edge_t;
 typedef enum { OPEN_TOOL, BUTTON_BACK, EDGE_BACK, EDGE_HOME } route_t;
 
@@ -36,7 +42,10 @@ enum {
     FPS_HISTORY = 64,
 };
 
-static const char *const page_names[] = {"HOME", "TIMER", "CAMERA", "SETTINGS", "BRIGHTNESS", "SOUND", "NETWORK", "BLUETOOTH", "RADIO", "LEVEL", "VOICE"};
+static const char *const page_names[] = {
+    "HOME", "TIMER", "CAMERA", "SETTINGS", "BRIGHTNESS", "SOUND", "NETWORK", "BLUETOOTH", "RADIO", "LEVEL",
+    "VOICE", "FACE_MENU", "FACE_CAPTURE", "FACE_RECOGNITION",
+};
 static const char *const edge_names[] = {"LEFT", "RIGHT", "BOTTOM"};
 static const char *const route_names[] = {"OPEN_TOOL", "BUTTON_BACK", "EDGE_BACK", "EDGE_HOME"};
 
@@ -55,15 +64,6 @@ static lv_obj_t *level_control;
 static lv_obj_t *level_value;
 static lv_obj_t *root;
 static lv_group_t *key_focus;
-static lv_obj_t *timer_text;
-static lv_obj_t *timer_action_text;
-static lv_obj_t *timer_status_text;
-static struct {
-    unsigned minutes;
-    int64_t remaining_us;
-    int64_t deadline_us;
-} countdown = {.minutes = 5, .remaining_us = 5 * 60 * 1000000LL};
-
 static lv_obj_t *camera_view;
 static lv_obj_t *camera_status;
 typedef struct {
@@ -82,6 +82,7 @@ static lv_img_dsc_t camera_image = {
 };
 static TaskHandle_t camera_task;
 static atomic_uint camera_request;
+static atomic_uint camera_mode;
 static atomic_uint valid_camera_frames, submitted_camera_frames, presented_camera_frames, ui_ticks;
 static unsigned camera_generation;
 
@@ -121,7 +122,11 @@ static void route_home(void *arg)
     }
     const bool settings_child = current_page == BRIGHTNESS || current_page == SOUND ||
         current_page == NETWORK || current_page == BLUETOOTH;
-    const page_t destination = settings_child && route != EDGE_HOME ? SETTINGS : HOME;
+    page_t destination = HOME;
+    if (route != EDGE_HOME) {
+        if (settings_child) destination = SETTINGS;
+        if (current_page == FACE_CAPTURE_PAGE || current_page == FACE_RECOGNITION_PAGE) destination = FACE_MENU;
+    }
     show_page(destination, route);
 }
 
@@ -159,7 +164,8 @@ static void read_touch_with_navigation(lv_indev_drv_t *driver, lv_indev_data_t *
     read_touch(driver, data);
     if (data->state == LV_INDEV_STATE_PRESSED) {
         const bool drag_guard = current_page == RADIO || current_page == LEVEL;
-        const bool full_panel = drag_guard || current_page == VOICE;
+        const bool full_panel = drag_guard || current_page == VOICE || current_page == TIMER ||
+            current_page == FACE_CAPTURE_PAGE || current_page == FACE_RECOGNITION_PAGE;
         lv_point_t point = {
             .x = LV_CLAMP(0, data->point.x, BOARD_WIDTH - 1),
             .y = LV_CLAMP(0, data->point.y, BOARD_HEIGHT - 1),
@@ -233,35 +239,10 @@ static bool tone_requested(void *context)
     return atomic_load(&audio_request) == *(const uint32_t *)context;
 }
 
-static int64_t time_left(void)
+static void timer_alert(bool enabled)
 {
-    if (countdown.deadline_us == 0) return countdown.remaining_us;
-
-    const int64_t left = countdown.deadline_us - esp_timer_get_time();
-    if (left > 0) return left;
-    countdown.deadline_us = 0;
-    countdown.remaining_us = 0;
-    ESP_LOGI("TIMER", "elapsed duration_min=%u screen=%s", countdown.minutes, page_names[current_page]);
-    request_tone(false);
-    return 0;
-}
-
-static void update_timer_display(void)
-{
-    const unsigned seconds = (unsigned)((time_left() + 999999) / 1000000);
-    if (timer_text) {
-        char formatted[16];
-        snprintf(formatted, sizeof(formatted), "%02u:%02u", seconds / 60, seconds % 60);
-        if (strcmp(lv_label_get_text(timer_text), formatted) != 0) lv_label_set_text(timer_text, formatted);
-    }
-    if (timer_status_text) {
-        const char *status = seconds == 0 ? "已结束" : "分钟";
-        if (strcmp(lv_label_get_text(timer_status_text), status) != 0) lv_label_set_text(timer_status_text, status);
-    }
-    if (timer_action_text) {
-        const char *caption = countdown.deadline_us ? "暂停" : "开始";
-        if (strcmp(lv_label_get_text(timer_action_text), caption) != 0) lv_label_set_text(timer_action_text, caption);
-    }
+    if (enabled) request_tone(false);
+    else atomic_store(&audio_request, 0);
 }
 
 static void prune_camera_fps(int64_t now)
@@ -293,73 +274,7 @@ static void update_camera_hud(void)
 static void work_ui_tick(lv_timer_t *timer)
 {
     (void)timer;
-    if (current_page == TIMER) update_timer_display();
     if (current_page == CAMERA) update_camera_hud();
-}
-
-static void timer_toggle(lv_event_t *event)
-{
-    (void)event;
-    const int64_t remaining = time_left();
-    if (countdown.deadline_us) {
-        countdown.remaining_us = remaining;
-        countdown.deadline_us = 0;
-        ESP_LOGI("TIMER", "pause remaining_ms=%lld", (long long)(remaining / 1000));
-    } else {
-        if (remaining == 0) countdown.remaining_us = countdown.minutes * 60 * 1000000LL;
-        countdown.deadline_us = esp_timer_get_time() + countdown.remaining_us;
-        ESP_LOGI("TIMER", "start remaining_ms=%lld", (long long)(countdown.remaining_us / 1000));
-    }
-    update_timer_display();
-}
-
-static void timer_reset(lv_event_t *event)
-{
-    (void)event;
-    countdown.deadline_us = 0;
-    countdown.remaining_us = countdown.minutes * 60 * 1000000LL;
-    ESP_LOGI("TIMER", "reset duration_min=%u", countdown.minutes);
-    update_timer_display();
-}
-
-static void timer_adjust(lv_event_t *event)
-{
-    if (countdown.deadline_us) return;
-    const int delta = (int)(intptr_t)lv_event_get_user_data(event);
-    const unsigned minutes = (unsigned)LV_CLAMP(1, (int)countdown.minutes + delta, 99);
-    if (minutes == countdown.minutes) return;
-    countdown.minutes = minutes;
-    countdown.remaining_us = minutes * 60 * 1000000LL;
-    ESP_LOGI("TIMER", "set duration_min=%u", minutes);
-    update_timer_display();
-}
-
-static void make_timer(void)
-{
-    header("倒计时");
-    const int64_t remaining = time_left();
-    ESP_LOGI("TIMER", "open running=%d remaining_ms=%lld", countdown.deadline_us != 0,
-        (long long)(remaining / 1000));
-    lv_obj_t *body = ui_page_body(root);
-    enum { ADJUST_W = 58, ACTION_Y = UI_WORK_HEIGHT - UI_ACTION_HEIGHT, START_W = 184 };
-    timer_text = label(body, "", 0, 0, &lv_font_montserrat_44, 0xb9f7ee);
-    lv_obj_align(timer_text, LV_ALIGN_TOP_MID, 0, 19);
-
-    lv_obj_t *less = button(body, 0, 19, ADJUST_W, UI_ACTION_HEIGHT, 0x263b53, timer_adjust, (void *)(intptr_t)-1);
-    lv_obj_center(label(less, "-1", 0, 0, &ui_font, 0xf5f8ff));
-    lv_obj_t *more = button(body, UI_WORK_WIDTH - ADJUST_W, 19, ADJUST_W, UI_ACTION_HEIGHT,
-        0x263b53, timer_adjust, (void *)(intptr_t)1);
-    lv_obj_center(label(more, "+1", 0, 0, &ui_font, 0xf5f8ff));
-    timer_status_text = label(body, "分钟", 0, 0, &ui_font, 0xaebed2);
-    lv_obj_align(timer_status_text, LV_ALIGN_TOP_MID, 0, 77);
-
-    lv_obj_t *start = button(body, 0, ACTION_Y, START_W, UI_ACTION_HEIGHT, 0x13796f, timer_toggle, NULL);
-    timer_action_text = label(start, "", 0, 0, &ui_font, 0xffffff);
-    lv_obj_center(timer_action_text);
-    lv_obj_t *reset = button(body, START_W + UI_CONTROL_GAP, ACTION_Y, UI_WORK_WIDTH - START_W - UI_CONTROL_GAP,
-        UI_ACTION_HEIGHT, 0x263b53, timer_reset, NULL);
-    lv_obj_center(label(reset, "重置", 0, 0, &ui_font, 0xf5f8ff));
-    update_timer_display();
 }
 
 static lv_obj_t *launcher_shape(lv_obj_t *parent, int x, int y, int w, int h, int radius)
@@ -475,14 +390,14 @@ static void refresh_menu_status(lv_timer_t *timer)
     }
 }
 
-static void menu_heading(const char *title)
+static void menu_heading(const char *title, const lv_font_t *font)
 {
     enum {
         TITLE_X = 14, TITLE_Y = 12, ICON_H = 16, WIFI_W = 21, STATUS_GAP = 7,
         WIFI_X = BOARD_WIDTH - UI_INSET - 4 - WIFI_W,
     };
-    const int icon_y = TITLE_Y + (ui_font.line_height - ICON_H) / 2;
-    lv_obj_t *heading = label(root, title, TITLE_X, TITLE_Y, &ui_font, 0xf5f8ff);
+    const int icon_y = TITLE_Y + (font->line_height - ICON_H) / 2;
+    lv_obj_t *heading = label(root, title, TITLE_X, TITLE_Y, font, 0xf5f8ff);
     lv_obj_set_width(heading, WIFI_X - STATUS_GAP - TITLE_X);
     lv_label_set_long_mode(heading, LV_LABEL_LONG_DOT);
     menu_wifi_icon = launcher_shape(root, WIFI_X, icon_y, WIFI_W, ICON_H, 0);
@@ -560,7 +475,8 @@ static void make_menu_grid(const grid_entry_t *entries, size_t count)
             launcher_camera_icon(tile);
         }
 
-        lv_obj_t *name = label(cell, entry->name, 0, 0, &ui_font, 0xf5f8ff);
+        const lv_font_t *font = entry->page >= FACE_MENU ? &wifi_name_font : &ui_font;
+        lv_obj_t *name = label(cell, entry->name, 0, 0, font, 0xf5f8ff);
         lv_obj_set_width(name, width);
         lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
         lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
@@ -577,9 +493,22 @@ static void make_home(void)
         {RADIO, "收音机", LV_SYMBOL_AUDIO, 0x237780},
         {LEVEL, "水平仪", NULL, 0x3b775a},
         {VOICE, "小智 AI", LV_SYMBOL_CALL, 0x8b5177},
+        {FACE_MENU, "人脸识别", LV_SYMBOL_EYE_OPEN, 0x915f42},
     };
-    menu_heading("掌上工具");
+    menu_heading("掌上工具", &ui_font);
     make_menu_grid(apps, sizeof(apps) / sizeof(apps[0]));
+}
+
+static void make_face_menu(void)
+{
+    static const grid_entry_t actions[] = {
+        {HOME, "返回", LV_SYMBOL_LEFT, 0x3b506d},
+        {FACE_CAPTURE_PAGE, "采集人脸", NULL, 0x17695c},
+        {FACE_RECOGNITION_PAGE, "人脸识别", LV_SYMBOL_EYE_OPEN, 0x915f42},
+    };
+    menu_heading("人脸识别", &wifi_name_font);
+    make_menu_grid(actions, sizeof(actions) / sizeof(actions[0]));
+    ui_gesture_bar(root);
 }
 
 static void save_preferences(lv_timer_t *timer)
@@ -694,7 +623,7 @@ static void make_settings(void)
         {NETWORK, "Wi-Fi", LV_SYMBOL_WIFI, 0x36774a},
         {BLUETOOTH, "蓝牙", LV_SYMBOL_BLUETOOTH, 0x4055a3},
     };
-    menu_heading("系统设置");
+    menu_heading("系统设置", &ui_font);
     make_menu_grid(settings, sizeof(settings) / sizeof(settings[0]));
     ui_gesture_bar(root);
     ESP_LOGI("SETTINGS", "menu opened layout=grid columns=3 first=back sound_volume=%u sound_waves=%u",
@@ -720,6 +649,19 @@ static void audio_worker(void *arg)
     }
 }
 
+static void start_camera(unsigned mode)
+{
+    if (++camera_generation == 0) ++camera_generation;
+    atomic_store(&camera_mode, mode);
+    atomic_store(&camera_request, camera_generation);
+    xTaskNotifyGive(camera_task);
+}
+
+static bool camera_active(unsigned session)
+{
+    return atomic_load(&camera_request) == session;
+}
+
 static void make_camera(void)
 {
     camera_timing = (camera_timing_t){0};
@@ -733,9 +675,7 @@ static void make_camera(void)
         camera_pixels ? "读取相机" : "相机不可用");
 
     if (camera_pixels) {
-        if (++camera_generation == 0) ++camera_generation;
-        atomic_store(&camera_request, camera_generation);
-        xTaskNotifyGive(camera_task);
+        start_camera(0);
     } else {
         ESP_LOGE("CAMERA", "preview buffer unavailable");
     }
@@ -746,12 +686,7 @@ static void show_page(page_t page, route_t route)
     const page_t previous = current_page;
     if (previous == page) return;
 
-    if (previous == TIMER || previous == SOUND) atomic_store(&audio_request, 0);
-    if (previous == TIMER) {
-        countdown.deadline_us = 0;
-        countdown.remaining_us = countdown.minutes * 60 * 1000000LL;
-        ESP_LOGI("TIMER", "exit stopped duration_min=%u", countdown.minutes);
-    }
+    if (previous == SOUND) atomic_store(&audio_request, 0);
     // The camera worker only reads the UI pointers while holding the LVGL lock.
     atomic_store(&camera_request, 0);
     lv_timer_pause(work_ui_timer);
@@ -766,19 +701,21 @@ static void show_page(page_t page, route_t route)
     }
     camera_view = NULL;
     camera_status = NULL;
-    timer_text = NULL;
-    timer_action_text = NULL;
-    timer_status_text = NULL;
     level_control = NULL;
     level_value = NULL;
     current_page = page;
 
     if (page == HOME) make_home();
-    if (page == TIMER) make_timer();
+    if (page == TIMER) timer_ui_open(root, back_clicked, timer_alert);
     if (page == CAMERA) make_camera();
     if (page == RADIO) radio_ui_open(root, preferences.volume, radio_apply_volume, back_clicked);
     if (page == LEVEL) level_ui_open(root, back_clicked);
     if (page == VOICE) voice_ui_open(root, &preferences, change_preferences, back_clicked);
+    if (page == FACE_MENU) make_face_menu();
+    if (page == FACE_CAPTURE_PAGE || page == FACE_RECOGNITION_PAGE) {
+        const face_mode_t mode = page == FACE_CAPTURE_PAGE ? FACE_ENROLL : FACE_RECOGNIZE;
+        if (face_ui_open(root, mode, back_clicked)) start_camera(mode);
+    }
     if (page == SETTINGS) make_settings();
     if (page == BRIGHTNESS || page == SOUND) make_level_page();
     if (page == NETWORK) {
@@ -789,7 +726,7 @@ static void show_page(page_t page, route_t route)
         header("蓝牙设置");
         bt_ui_open(root);
     }
-    if (page == TIMER || page == CAMERA) {
+    if (page == CAMERA) {
         lv_timer_reset(work_ui_timer);
         lv_timer_resume(work_ui_timer);
     }
@@ -810,6 +747,12 @@ static void camera_worker(void *arg)
             continue;
         }
         previous_session = session;
+        const unsigned mode = atomic_load(&camera_mode);
+        if (!camera_active(session)) continue;
+        if (mode) {
+            face_run_camera(session, (face_mode_t)mode, camera_active);
+            continue;
+        }
         multi_heap_info_t dma;
         heap_caps_get_info(&dma, MALLOC_CAP_DMA);
         ESP_LOGI("CAMERA", "start request session=%u dma_free=%u dma_largest=%u",
@@ -952,7 +895,7 @@ static void camera_health(void *context)
     const unsigned next_submitted = atomic_load_explicit(&submitted_camera_frames, memory_order_relaxed);
     const unsigned next_presented = atomic_load_explicit(&presented_camera_frames, memory_order_relaxed);
     const unsigned next_ticks = atomic_load_explicit(&ui_ticks, memory_order_relaxed);
-    if (session && session == previous_session) {
+    if (session && session == previous_session && atomic_load(&camera_mode) == 0) {
         ESP_LOGI("CAMERA", "health session=%u captured=%u submitted=%u presented=%u ui_ticks=%u lcd_pending=%u",
             session, next_captured - captured, next_submitted - submitted, next_presented - presented,
             next_ticks - ticks, (unsigned)board_display_transfer_pending());

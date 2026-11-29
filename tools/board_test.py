@@ -10,7 +10,7 @@ import serial
 from serial.tools.list_ports import comports
 
 ROOT = Path(__file__).resolve().parent.parent
-TAGS = re.compile(r"\b(?:NAV|GESTURE|TIMER|CAMERA|BOARD|SETTINGS|AUDIO|SETTINGS_TEST|WIFI_UI|WIFI_TEST|BT_UI|BT_TEST|BT_MOUSE|RADIO|LEVEL|XIAOZHI|XZ_BIND|XZ_TOOLS):|Guru Meditation|abort\(\)|assert failed|^Backtrace:")
+TAGS = re.compile(r"\b(?:NAV|GESTURE|TIMER|CAMERA|FACE|FACE_UI|BOARD|SETTINGS|AUDIO|SETTINGS_TEST|WIFI_UI|WIFI_TEST|BT_UI|BT_TEST|BT_MOUSE|RADIO|LEVEL|XIAOZHI|XZ_BIND|XZ_TOOLS):|Guru Meditation|abort\(\)|assert failed|^Backtrace:")
 CHECKS = (
     r"NAV: HOME -> TIMER",
     r"TIMER: start ",
