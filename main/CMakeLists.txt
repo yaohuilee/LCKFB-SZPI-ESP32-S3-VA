@@ -11,7 +11,8 @@ idf_component_register(SRCS "main.c" "ui_layout.c" "board.c" "ui_font.c" "audio.
     "voice/protocol/protocol.cc" "voice/protocol/mqtt_protocol.cc" "voice/protocol/websocket_protocol.cc"
     INCLUDE_DIRS "." PRIV_INCLUDE_DIRS "voice"
     REQUIRES driver esp_lcd esp_timer nvs_flash esp_event esp_netif esp_wifi bt esp_hid esp_http_client
-    PRIV_REQUIRES esp_app_format app_update bootloader_support esp_psram spi_flash esp_partition efuse esp_security mbedtls json)
+    PRIV_REQUIRES esp_app_format app_update bootloader_support esp_psram spi_flash esp_partition
+        esp_driver_usb_serial_jtag efuse esp_security mbedtls json)
 target_compile_features(${COMPONENT_LIB} PRIVATE cxx_std_23)
 
 idf_component_get_property(esp_sr_dir espressif__esp-sr COMPONENT_DIR)

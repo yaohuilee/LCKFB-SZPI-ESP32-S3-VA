@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "bt_manager.h"
+#include "driver/usb_serial_jtag.h"
 #include "esp_app_desc.h"
 #include "esp_flash.h"
 #include "esp_heap_caps.h"
@@ -11,6 +12,7 @@
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_ota_ops.h"
+#include "esp_partition.h"
 #include "esp_psram.h"
 #include "esp_timer.h"
 #include "network_time.h"
@@ -20,11 +22,12 @@
 LV_FONT_DECLARE(wifi_name_font);
 
 typedef enum {
+    USB_LINK,
     WIFI_LINK, WIFI_SSID, WIFI_ADDRESS, WIFI_SIGNAL,
     BT_LINK, BT_PEER, BT_SAVED,
     CLOCK_STATE, UPTIME, BRIGHTNESS_STATE, VOLUME_STATE,
     PSRAM_FREE, INTERNAL_FREE, DMA_FREE, DMA_LARGEST,
-    FLASH_TOTAL, APP_SIZE, APP_FREE, FW_VERSION, IDF_VERSION,
+    FLASH_TOTAL, APP_SIZE, APP_FREE, FLASH_TAIL, FW_VERSION, IDF_VERSION,
     ROW_COUNT,
 } row_t;
 
@@ -154,6 +157,10 @@ static void refresh_bluetooth(void)
 static void refresh(lv_timer_t *timer)
 {
     (void)timer;
+    const bool usb_host = usb_serial_jtag_is_connected();
+    if (set_value(USB_LINK, usb_host ? "检测到 USB 主机" : "未检测到 USB 数据")) {
+        ESP_LOGI(TAG, "USB host_detected=%d", usb_host);
+    }
     if (view.links) {
         refresh_wifi();
         refresh_bluetooth();
@@ -199,6 +206,19 @@ static void refresh(lv_timer_t *timer)
     set_value(DMA_LARGEST, value);
 }
 
+static uint64_t last_flash_partition_end(void)
+{
+    uint64_t end = 0;
+    for (esp_partition_iterator_t it = esp_partition_find(ESP_PARTITION_TYPE_ANY,
+            ESP_PARTITION_SUBTYPE_ANY, NULL); it; it = esp_partition_next(it)) {
+        const esp_partition_t *partition = esp_partition_get(it);
+        if (partition->flash_chip != esp_flash_default_chip) continue;
+        const uint64_t partition_end = (uint64_t)partition->address + partition->size;
+        if (partition_end > end) end = partition_end;
+    }
+    return end;
+}
+
 static void read_firmware(void)
 {
     const esp_app_desc_t *app = esp_app_get_description();
@@ -210,6 +230,13 @@ static void read_firmware(void)
     if (esp_flash_get_size(NULL, &size) == ESP_OK) {
         snprintf(value, sizeof(value), "%.0f MiB", size / 1048576.0);
         set_value(FLASH_TOTAL, value);
+        const uint64_t end = last_flash_partition_end();
+        if (end && end <= size) {
+            const uint32_t tail = size - (uint32_t)end;
+            snprintf(value, sizeof(value), "%.3f MiB", tail / 1048576.0);
+            set_value(FLASH_TAIL, value);
+            ESP_LOGI(TAG, "Flash total=%u tail_unpartitioned=%u", (unsigned)size, (unsigned)tail);
+        }
     }
     const esp_partition_t *partition = esp_ota_get_running_partition();
     if (!partition) return;
@@ -219,8 +246,11 @@ static void read_firmware(void)
         snprintf(value, sizeof(value), "%.2f / %.0f MiB",
             image.image_len / 1048576.0, partition->size / 1048576.0);
         set_value(APP_SIZE, value);
-        snprintf(value, sizeof(value), "%.2f MiB", (partition->size - image.image_len) / 1048576.0);
+        const size_t space = partition->size - image.image_len;
+        snprintf(value, sizeof(value), "%.1f KiB", space / 1024.0);
         set_value(APP_FREE, value);
+        ESP_LOGI(TAG, "Application used=%u partition=%u free=%u",
+            (unsigned)image.image_len, (unsigned)partition->size, (unsigned)space);
     } else {
         snprintf(value, sizeof(value), "-- / %.0f MiB", partition->size / 1048576.0);
         set_value(APP_SIZE, value);
@@ -259,6 +289,9 @@ void system_status_ui_open(lv_obj_t *screen, const preferences_t *preferences, l
     lv_obj_set_flex_flow(scroll, LV_FLEX_FLOW_COLUMN);
     lv_obj_add_event_cb(scroll, close_page, LV_EVENT_DELETE, NULL);
 
+    lv_obj_t *usb = make_section(scroll, "USB");
+    add_row(usb, 0, USB_LINK, "连接状态");
+
     lv_obj_t *wifi = make_section(scroll, "Wi-Fi");
     add_row(wifi, 0, WIFI_LINK, "连接状态");
     add_row(wifi, 1, WIFI_SSID, "网络名称");
@@ -283,11 +316,12 @@ void system_status_ui_open(lv_obj_t *screen, const preferences_t *preferences, l
     add_row(memory, 3, DMA_LARGEST, "最大连续块");
 
     lv_obj_t *firmware = make_section(scroll, "存储与固件");
-    add_row(firmware, 0, FLASH_TOTAL, "Flash 容量");
-    add_row(firmware, 1, APP_SIZE, "应用分区");
-    add_row(firmware, 2, APP_FREE, "分区余量");
-    add_row(firmware, 3, FW_VERSION, "固件版本");
-    add_row(firmware, 4, IDF_VERSION, "ESP-IDF");
+    add_row(firmware, 0, FLASH_TOTAL, "Flash 总容量");
+    add_row(firmware, 1, APP_SIZE, "应用占用");
+    add_row(firmware, 2, APP_FREE, "应用余量");
+    add_row(firmware, 3, FLASH_TAIL, "末尾未分区");
+    add_row(firmware, 4, FW_VERSION, "固件版本");
+    add_row(firmware, 5, IDF_VERSION, "ESP-IDF");
 
     view.preferences = preferences;
     view.links = heap_caps_malloc(sizeof(*view.links), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
