@@ -25,6 +25,7 @@ enum {
     LCD_CS = BIT(0),
     SPEAKER_ENABLE = BIT(1),
     CAMERA_PWDN = BIT(2),
+    UI_PERIOD_MS = 20,
 };
 
 static SemaphoreHandle_t expander_mutex;
@@ -194,17 +195,9 @@ esp_err_t board_display_init(unsigned brightness)
 
     const lvgl_port_cfg_t port = ESP_LVGL_PORT_INIT_CONFIG();
     ESP_RETURN_ON_ERROR(lvgl_port_init(&port), TAG, "LVGL");
-#ifdef SZPI_LOCAL_FC
-    // FC rendering already uses one stripe. Leave internal DMA memory for the camera, I2S and Wi-Fi.
-    enum { DRAW_BUFFER_ROWS = 12 };
-    const bool double_buffer = false;
-#else
-    enum { DRAW_BUFFER_ROWS = 20 };
-    const bool double_buffer = true;
-#endif
     const lvgl_port_display_cfg_t display = {
         .io_handle = lcd_io, .panel_handle = panel,
-        .buffer_size = BOARD_WIDTH * DRAW_BUFFER_ROWS, .double_buffer = double_buffer,
+        .buffer_size = BOARD_WIDTH * 20, .double_buffer = true,
         .hres = BOARD_WIDTH, .vres = BOARD_HEIGHT,
         .rotation = {.swap_xy = true, .mirror_x = true},
         .flags = {.buff_dma = true},
@@ -222,6 +215,7 @@ esp_err_t board_display_init(unsigned brightness)
             disp->driver->flush_cb = lcd_flush;
             disp->driver->rounder_cb = lcd_round_area;
             disp->driver->wait_cb = lcd_flush_wait;
+            lv_timer_set_period(disp->refr_timer, UI_PERIOD_MS);
         }
     }
     lvgl_port_unlock();
@@ -239,7 +233,10 @@ esp_err_t board_display_init(unsigned brightness)
     esp_lcd_touch_handle_t touch;
     ESP_RETURN_ON_ERROR(esp_lcd_touch_new_i2c_ft5x06(touch_io, &touch_config, &touch), TAG, "FT6336");
     const lvgl_port_touch_cfg_t touch_input = {.disp = disp, .handle = touch};
+    lvgl_port_lock(0);
     touch_device = lvgl_port_add_touch(&touch_input);
+    if (touch_device) lv_timer_set_period(touch_device->driver->read_timer, UI_PERIOD_MS);
+    lvgl_port_unlock();
     ESP_RETURN_ON_FALSE(touch_device, ESP_FAIL, TAG, "LVGL touch");
 
     ESP_RETURN_ON_ERROR(board_set_brightness(brightness), TAG, "Backlight enable");
